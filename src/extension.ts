@@ -16,6 +16,7 @@ import { enrichWithLlm } from './llm/client';
 import type { LlmOutcome, TokenUsage } from './llm/client';
 import { AnalysisCache, groupTextKey, hashText, planAnalysis } from './llm/analysisCache';
 import { buildExplainGroups } from './parser/groups';
+import { registerSelectionExplainer } from './selection/explainSelection';
 import { getLang, uiText } from './i18n';
 import type { Lang } from './i18n';
 
@@ -166,6 +167,9 @@ export function activate(context: vscode.ExtensionContext): void {
         break;
     }
   });
+
+  // 选中代码解释：右键菜单 / 快捷键触发，用独立的小面板展示
+  context.subscriptions.push(registerSelectionExplainer({ index: projectIndex, highlight }));
 
   context.subscriptions.push(
     vscode.commands.registerCommand('codeReadable.explain', () => runExplain()),

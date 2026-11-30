@@ -2,6 +2,13 @@
 
 All notable changes to CodeLadder are documented in this file.
 
+## [0.1.12] - 2026-11-30
+
+### Added
+
+- **Explain Selection**: select a function, variable or arbitrary code fragment (or put the cursor on an identifier), then right-click → **CodeLadder: Explain Selection** or press `Ctrl+Alt+E` / `Cmd+Alt+E`. A compact panel opens beside the editor with a model-written explanation, the definition site(s), references grouped by file, the deterministic facts behind the answer, and the files that import the definition. Definition and reference lookups use the active language server when available; without one they fall back to the bundled syntax tree and project index and are marked as locally inferred.
+- Python functions, methods and classes are now part of the project index, so symbol definitions and related-file hints work for Python like they already did for the other supported languages.
+
 ## [0.1.11] - 2026-11-25
 
 ### Added

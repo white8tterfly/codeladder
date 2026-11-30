@@ -1,5 +1,6 @@
 {
   "cmd.explain": "Generate Four Tiers",
+  "cmd.explainSelection": "Explain Selection",
   "cmd.refresh": "Regenerate",
   "cmd.rebuildIndex": "Rebuild Project Index",
   "config.language.auto": "Follow the IDE display language (Chinese → 中文, otherwise English)",

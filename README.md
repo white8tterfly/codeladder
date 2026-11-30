@@ -110,12 +110,24 @@ Point CodeLadder at an OpenAI-compatible endpoint, and that endpoint takes prece
 
 The base URL is domain-level: CodeLadder appends `/chat/completions` itself. See [Settings](#settings) for every option. With no `baseUrl`, `apiKey` and `model` at all, CodeLadder falls back to a model the IDE exposes through `vscode.lm` — a Copilot Chat model, for example — and needs no key.
 
+### Explaining a selection
+
+Select a function, a variable or any code fragment — or just place the cursor on an identifier — then right-click and choose **CodeLadder: Explain Selection**, or press `Ctrl+Alt+E` (`Cmd+Alt+E` on macOS). A compact panel opens beside the editor with:
+
+- a plain-language explanation of what the selection does,
+- the definition site(s),
+- the reference sites, grouped by file and clickable,
+- the deterministic facts behind the answer and the files that import the definition.
+
+Definitions and references come from the language server of the active language when one is installed (Pylance, the TypeScript server, clangd, jdtls, rust-analyzer, gopls, …). Without one, CodeLadder falls back to its bundled syntax tree and project index, marks the result as locally inferred, and still explains the code.
+
 ### Commands
 
 | Command | ID | Description |
 | --- | --- | --- |
 | **CodeLadder: Generate Four Tiers** | `codeReadable.explain` | Parse the active file and open the four-tier panel |
 | **CodeLadder: Regenerate** | `codeReadable.refresh` | Re-run the explanation for the active file |
+| **CodeLadder: Explain Selection** | `codeReadable.explainSelection` | Explain the selected code, with definitions and references |
 | **CodeLadder: Rebuild Project Index** | `codeReadable.rebuildIndex` | Rescan the workspace and rebuild the project index |
 
 The index also updates automatically when a supported file is saved.

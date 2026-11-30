@@ -2,7 +2,7 @@
   "name": "codeladder",
   "displayName": "CodeLadder · Four-tier Code Reading",
   "description": "CodeLadder turns Python, TypeScript, C, C++, Java, Rust and Go into four readable tiers — intent (L1), steps (L2), logic (L3) and code (L4). Made for AI-assisted developers who ship code they can't fully read, and for anyone learning an unfamiliar codebase.",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "publisher": "codeladder",
   "license": "MIT",
   "repository": {
@@ -61,6 +61,12 @@
         "title": "%cmd.explain%",
         "category": "CodeLadder",
         "icon": "$(book)"
+      },
+      {
+        "command": "codeReadable.explainSelection",
+        "title": "%cmd.explainSelection%",
+        "category": "CodeLadder",
+        "icon": "$(symbol-method)"
       },
       {
         "command": "codeReadable.refresh",
@@ -140,6 +146,11 @@
     "menus": {
       "editor/context": [
         {
+          "command": "codeReadable.explainSelection",
+          "when": "editorTextFocus && (resourceLangId == python || resourceLangId == typescript || resourceLangId == typescriptreact || resourceLangId == c || resourceLangId == cpp || resourceLangId == java || resourceLangId == rust || resourceLangId == go)",
+          "group": "navigation@0"
+        },
+        {
           "command": "codeReadable.explain",
           "when": "resourceLangId == python || resourceLangId == typescript || resourceLangId == typescriptreact || resourceLangId == c || resourceLangId == cpp || resourceLangId == java || resourceLangId == rust || resourceLangId == go",
           "group": "navigation@1"
@@ -152,7 +163,15 @@
           "group": "navigation@1"
         }
       ]
-    }
+    },
+    "keybindings": [
+      {
+        "command": "codeReadable.explainSelection",
+        "key": "ctrl+alt+e",
+        "mac": "cmd+alt+e",
+        "when": "editorTextFocus && (resourceLangId == python || resourceLangId == typescript || resourceLangId == typescriptreact || resourceLangId == c || resourceLangId == cpp || resourceLangId == java || resourceLangId == rust || resourceLangId == go)"
+      }
+    ]
   },
   "scripts": {
     "vscode:prepublish": "npm run compile",

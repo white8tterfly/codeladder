@@ -238,19 +238,41 @@ async function runRequest(
   return merged;
 }
 
-/** 请求一批分组：显式配置的端点优先，没配置时才用 IDE 内置模型 */
-async function requestBatch(
-  system: string,
-  built: { prompt: string; l1Allowed: Set<number>; l2Allowed: Set<number> },
-  needSummary: boolean,
-): Promise<LlmOutcome> {
+/** 模型调用结果：文本 + 用量；失败时带可展示的详情 */
+type Completion =
+  | { ok: true; text: string; usage?: TokenUsage }
+  | LlmFailure;
+
+/**
+ * 单次模型补全：显式配置的端点优先，没配置时才用 IDE 内置模型。
+ * 文件解析与选区解释共用这一层，保证超时、错误详情和用量口径一致。
+ */
+async function completeModel(system: string, prompt: string): Promise<Completion> {
   const config = readConfig();
   if (!config) {
     const ideModel = await pickIdeModel();
     if (!ideModel) {
       return { ok: false, reason: 'no-model' };
     }
-    return requestViaIdeModel(ideModel, system, built.prompt, built.l1Allowed, built.l2Allowed, needSummary);
+    const messageApi = (vscode as any).LanguageModelChatMessage;
+    if (!messageApi || typeof messageApi.User !== 'function') {
+      return { ok: false, reason: 'failed', detail: 'IDE model API unavailable' };
+    }
+    try {
+      const response = await ideModel.sendRequest([messageApi.User(`${system}\n\n${prompt}`)], {});
+      let text = '';
+      for await (const chunk of response.text) {
+        text += chunk;
+      }
+      // IDE 内置模型不返回 usage，按字符粗略估算，界面上以 ≈ 标注
+      return { ok: true, text, usage: estimateUsage(`${system}\n\n${prompt}`, text) };
+    } catch (err) {
+      return {
+        ok: false,
+        reason: 'failed',
+        detail: err instanceof Error ? err.message : String(err),
+      };
+    }
   }
 
   const controller = new AbortController();
@@ -267,7 +289,7 @@ async function requestBatch(
         temperature: 0.2,
         messages: [
           { role: 'system', content: system },
-          { role: 'user', content: built.prompt },
+          { role: 'user', content: prompt },
         ],
       }),
       signal: controller.signal,
@@ -294,12 +316,11 @@ async function requestBatch(
     if (typeof content !== 'string') {
       return { ok: false, reason: 'failed', detail: 'empty response' };
     }
-    const parsed = parseResult(content, built.l1Allowed, built.l2Allowed, needSummary);
-    if (!parsed) {
-      return { ok: false, reason: 'failed', detail: 'unparsable response' };
-    }
-    parsed.usage = readUsage(data.usage) ?? estimateUsage(`${system}\n\n${built.prompt}`, content);
-    return parsed;
+    return {
+      ok: true,
+      text: content,
+      usage: readUsage(data.usage) ?? estimateUsage(`${system}\n\n${prompt}`, content),
+    };
   } catch (err) {
     const detail = err instanceof Error
       ? (err.name === 'AbortError' ? 'request timeout' : err.message)
@@ -310,39 +331,98 @@ async function requestBatch(
   }
 }
 
-/** 通过 IDE 内置模型请求一次归纳；不可用时返回失败原因 */
-async function requestViaIdeModel(
-  model: IdeChatModel,
+/** 请求一批分组：模型返回后按允许的序号解析 */
+async function requestBatch(
   system: string,
-  prompt: string,
-  l1Allowed: Set<number>,
-  l2Allowed: Set<number>,
+  built: { prompt: string; l1Allowed: Set<number>; l2Allowed: Set<number> },
   needSummary: boolean,
 ): Promise<LlmOutcome> {
-  const messageApi = (vscode as any).LanguageModelChatMessage;
-  if (!messageApi || typeof messageApi.User !== 'function') {
-    return { ok: false, reason: 'failed', detail: 'IDE model API unavailable' };
+  const completion = await completeModel(system, built.prompt);
+  if (!completion.ok) {
+    return completion;
   }
-  try {
-    const response = await model.sendRequest([messageApi.User(`${system}\n\n${prompt}`)], {});
-    let text = '';
-    for await (const chunk of response.text) {
-      text += chunk;
-    }
-    const parsed = parseResult(text, l1Allowed, l2Allowed, needSummary);
-    if (!parsed) {
-      return { ok: false, reason: 'failed', detail: 'unparsable response' };
-    }
-    // IDE 内置模型不返回 usage，按字符粗略估算，界面上以 ≈ 标注
-    parsed.usage = estimateUsage(`${system}\n\n${prompt}`, text);
-    return parsed;
-  } catch (err) {
-    return {
-      ok: false,
-      reason: 'failed',
-      detail: err instanceof Error ? err.message : String(err),
-    };
+  const parsed = parseResult(completion.text, built.l1Allowed, built.l2Allowed, needSummary);
+  if (!parsed) {
+    return { ok: false, reason: 'failed', detail: 'unparsable response' };
   }
+  parsed.usage = completion.usage;
+  return parsed;
+}
+
+// ---------------- 选区解释 ----------------
+
+/** 面板需要的解释结构；事实（定义 / 引用）由选区探测提供，模型只负责写文字 */
+export interface SelectionExplanation {
+  summary: string;
+  points: string[];
+  inputs: string[];
+  output: string;
+  usage: string;
+  cautions: string[];
+}
+
+export interface SelectionExplainRequest {
+  relPath: string;
+  languageName: string;
+  kind: string;
+  name: string;
+  signature: string;
+  container: string;
+  code: string;
+  codeStartLine: number;
+  definitions: Array<{ relPath: string; line: number; preview: string }>;
+  references: Array<{ relPath: string; line: number; preview: string }>;
+  referenceTotal: number;
+  facts: string[];
+}
+
+export type SelectionLlmOutcome =
+  | { ok: true; explanation: SelectionExplanation; usage?: TokenUsage }
+  | LlmFailure;
+
+/** 同一选区在途时复用 Promise，避免连点重复计费 */
+const selectionInflight = new Map<string, Promise<SelectionLlmOutcome>>();
+
+export function explainSelectionWithLlm(
+  req: SelectionExplainRequest,
+  lang: Lang,
+): Promise<SelectionLlmOutcome> {
+  const key = hashText([
+    'selection',
+    lang,
+    req.relPath,
+    req.signature,
+    String(req.codeStartLine),
+    String(req.referenceTotal),
+    req.code.slice(0, 4000),
+  ].join('\u0000'));
+  const running = selectionInflight.get(key);
+  if (running) {
+    return running;
+  }
+  const task = runSelectionRequest(req, lang);
+  selectionInflight.set(key, task);
+  void task.then(
+    () => selectionInflight.delete(key),
+    () => selectionInflight.delete(key),
+  );
+  return task;
+}
+
+async function runSelectionRequest(
+  req: SelectionExplainRequest,
+  lang: Lang,
+): Promise<SelectionLlmOutcome> {
+  const system = lang === 'zh' ? SELECTION_SYSTEM_ZH : SELECTION_SYSTEM_EN;
+  const completion = await completeModel(system, buildSelectionPrompt(req, lang));
+  if (!completion.ok) {
+    return completion;
+  }
+  const explanation = parseSelectionExplanation(completion.text);
+  if (!explanation) {
+    return { ok: false, reason: 'failed', detail: 'unparsable response' };
+  }
+  return { ok: true, explanation, usage: completion.usage };
 }
 
 const SYSTEM_PROMPT_ZH = [
@@ -358,6 +438,128 @@ const SYSTEM_PROMPT_EN = [
   'Only handle the explanation group indexes listed by the user. Do not add unlisted groups.',
   'Return a single JSON object. No Markdown, no code fences, no extra prose.',
 ].join('\n');
+
+const SELECTION_SYSTEM_ZH = [
+  '你是资深软件工程师，负责解释用户选中的一段代码。',
+  '只能依据给定的代码、定义位置、引用位置与工程事实作答；信息不足时少写，不要编造调用、数据或业务。',
+  '输出必须是 JSON 对象，不要 Markdown、不要代码围栏、不要解释文字。',
+].join('\n');
+
+const SELECTION_SYSTEM_EN = [
+  'You are a senior software engineer explaining a piece of selected code.',
+  'Use only the given code, definition sites, reference sites and project facts. If the evidence is thin, write less; never invent callers, data or business rules.',
+  'Return a single JSON object. No Markdown, no code fences, no extra prose.',
+].join('\n');
+
+const KIND_LABEL_ZH: Record<string, string> = {
+  function: '函数',
+  class: '类',
+  variable: '变量',
+  symbol: '符号',
+  snippet: '代码片段',
+};
+
+const KIND_LABEL_EN: Record<string, string> = {
+  function: 'function',
+  class: 'class',
+  variable: 'variable',
+  symbol: 'symbol',
+  snippet: 'code snippet',
+};
+
+function buildSelectionPrompt(req: SelectionExplainRequest, lang: Lang): string {
+  const codeLines = req.code.split('\n');
+  const endLine = req.codeStartLine + Math.max(0, codeLines.length - 1);
+  const defs = req.definitions.length > 0
+    ? req.definitions.map((d) => `${d.relPath}\tL${d.line}\t${d.preview}`).join('\n')
+    : (lang === 'zh' ? '（未找到）' : '(none found)');
+  const refs = req.references.length > 0
+    ? req.references.map((r) => `${r.relPath}\tL${r.line}\t${r.preview}`).join('\n')
+    : (lang === 'zh' ? '（未找到）' : '(none found)');
+  const numbered = codeLines.map((line, i) => `${req.codeStartLine + i}\t${line}`).join('\n');
+
+  if (lang === 'en') {
+    const lines = [
+      '## Selected target',
+      `File: ${req.relPath} (${req.languageName})`,
+      `Kind: ${KIND_LABEL_EN[req.kind] ?? req.kind}`,
+      `Name: ${req.name || '(unnamed)'}`,
+      `Lines: L${req.codeStartLine}-L${endLine}`,
+    ];
+    if (req.signature) {
+      lines.push(`Signature: ${req.signature}`);
+    }
+    if (req.container) {
+      lines.push(`Enclosing scope: ${req.container}`);
+    }
+    lines.push(
+      '',
+      '## Project facts',
+      ...(req.facts.length > 0 ? req.facts.map((f) => `- ${f}`) : ['- (none)']),
+      '',
+      '## Definitions (file<TAB>line<TAB>snippet)',
+      defs,
+      '',
+      `## References (${req.referenceTotal} found, first ${req.references.length} listed)`,
+      refs,
+      '',
+      '## Selected code (line<TAB>content)',
+      numbered,
+      '',
+      '## Task',
+      'Explain only the selected target. Return one JSON object in English:',
+      '1. summary: one plain sentence on what it does (<= 25 words).',
+      '2. points: 3-6 key points about logic, branches, side effects or edge cases (<= 40 words each).',
+      '3. inputs: parameters or external dependencies as "name: purpose"; [] if none.',
+      '4. output: returned value, observable effect or state change; "" if none.',
+      '5. usage: how the reference sites use it; "" when there are no references. Do not guess callers.',
+      '6. cautions: 0-3 preconditions or pitfalls; [] if none.',
+      '',
+      'Output: {"summary":"...","points":["..."],"inputs":["..."],"output":"...","usage":"...","cautions":["..."]}',
+    );
+    return lines.join('\n');
+  }
+
+  const lines = [
+    '## 选中对象',
+    `文件：${req.relPath}（${req.languageName}）`,
+    `类型：${KIND_LABEL_ZH[req.kind] ?? req.kind}`,
+    `名称：${req.name || '（未命名）'}`,
+    `行号：L${req.codeStartLine}-L${endLine}`,
+  ];
+  if (req.signature) {
+    lines.push(`签名：${req.signature}`);
+  }
+  if (req.container) {
+    lines.push(`所在作用域：${req.container}`);
+  }
+  lines.push(
+    '',
+    '## 工程事实',
+    ...(req.facts.length > 0 ? req.facts.map((f) => `- ${f}`) : ['- （无）']),
+    '',
+    '## 定义位置（文件<TAB>行号<TAB>代码）',
+    defs,
+    '',
+    `## 引用位置（共 ${req.referenceTotal} 处，列出前 ${req.references.length} 条）`,
+    refs,
+    '',
+    '## 选中的代码（行号<TAB>内容）',
+    numbered,
+    '',
+    '## 任务',
+    '只解释上面选中的对象，用中文输出一个 JSON 对象：',
+    '1. summary：一句话说清它做什么（≤40字，纯白话）。',
+    '2. points：3-6 条要点，讲清关键逻辑、分支、副作用或边界情况（每条 ≤60字）。',
+    '3. inputs：参数或外部依赖，格式「名称：作用」；没有就返回空数组。',
+    '4. output：返回值、对外影响或状态变化；没有就返回空字符串。',
+    '5. usage：结合引用位置说明谁在什么时候用它；没有引用就返回空字符串，不要猜测。',
+    '6. cautions：使用前提或容易踩的坑，0-3 条；没有就返回空数组。',
+    '',
+    '输出格式：{"summary":"...","points":["..."],"inputs":["..."],"output":"...","usage":"...","cautions":["..."]}',
+  );
+  return lines.join('\n');
+}
 
 function buildUserPrompt(
   source: string,
@@ -622,6 +824,49 @@ function parseResult(
     return undefined;
   }
   return result;
+}
+
+function parseSelectionExplanation(content: string): SelectionExplanation | undefined {
+  const cleaned = content.replace(/<[^<>]*end[^<>]*thinking[^<>]*>/gi, '');
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start < 0 || end <= start) {
+    return undefined;
+  }
+  let obj: {
+    summary?: unknown;
+    points?: unknown;
+    inputs?: unknown;
+    output?: unknown;
+    usage?: unknown;
+    cautions?: unknown;
+  };
+  try {
+    obj = JSON.parse(cleaned.slice(start, end + 1));
+  } catch {
+    return undefined;
+  }
+
+  const summary = typeof obj.summary === 'string' ? clip(obj.summary, 200) : '';
+  if (!summary) {
+    return undefined;
+  }
+  const textArray = (raw: unknown, max: number, length: number): string[] =>
+    Array.isArray(raw)
+      ? raw
+        .filter((item): item is string => typeof item === 'string' && !!item.trim())
+        .slice(0, max)
+        .map((item) => clip(item, length))
+      : [];
+
+  return {
+    summary,
+    points: textArray(obj.points, 8, 240),
+    inputs: textArray(obj.inputs, 8, 200),
+    output: typeof obj.output === 'string' ? clip(obj.output, 300) : '',
+    usage: typeof obj.usage === 'string' ? clip(obj.usage, 400) : '',
+    cautions: textArray(obj.cautions, 5, 240),
+  };
 }
 
 function clip(text: string, max: number): string {

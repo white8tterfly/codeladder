@@ -70,6 +70,58 @@ export interface UiText {
   errPrefix: string;
 }
 
+export interface SelectionLabels {
+  locale: string;
+  panelTitle: string;
+  kinds: Record<'function' | 'class' | 'variable' | 'symbol' | 'snippet', string>;
+  badgeAi: string;
+  badgeLoading: string;
+  badgeNoModel: string;
+  badgeFailed: string;
+  explainTitle: string;
+  defTitle: string;
+  refTitle: string;
+  factsTitle: string;
+  relatedTitle: string;
+  codeTitle: string;
+  defEmpty: string;
+  refEmpty: string;
+  loadingBody: string;
+  noModelTitle: string;
+  noModelBody: string;
+  failedTitle: string;
+  failedBody: string;
+  btnConfigure: string;
+  btnRetry: string;
+  labelInputs: string;
+  labelOutput: string;
+  labelUsage: string;
+  labelCautions: string;
+  preciseNote: string;
+  inferredNote: string;
+  unnamed: string;
+  defSummaryTpl: string;
+  refSummaryTpl: string;
+  moreRefsTpl: string;
+  codeRangeTpl: string;
+  tokenUnit: string;
+  tokenTip: string;
+  tokenInput: string;
+  tokenOutput: string;
+  tokenEstimated: string;
+}
+
+/** 选区解释弹窗的文案；labels 会原样发给 Webview，必须全部是可序列化字符串 */
+export interface SelectionText {
+  labels: SelectionLabels;
+  msgNoEditor: string;
+  msgUnsupported: string;
+  msgNoSelection: string;
+  msgNoModel: string;
+  msgFailed: (detail: string) => string;
+  statusAnalyzing: string;
+}
+
 const ZH: UiText = {
   locale: 'zh-CN',
   windowTitle: 'CodeLadder · 四档代码学习',
@@ -182,4 +234,118 @@ const EN: UiText = {
 
 export function uiText(lang: Lang): UiText {
   return lang === 'zh' ? ZH : EN;
+}
+
+const SELECTION_ZH: SelectionText = {
+  labels: {
+    locale: 'zh-CN',
+    panelTitle: '解释选中代码',
+    kinds: {
+      function: '函数',
+      class: '类',
+      variable: '变量',
+      symbol: '符号',
+      snippet: '代码片段',
+    },
+    badgeAi: '⚠ AI 归纳',
+    badgeLoading: '生成中',
+    badgeNoModel: '⚠ 未接入模型',
+    badgeFailed: '⚠ 生成失败',
+    explainTitle: '解释',
+    defTitle: '定义位置',
+    refTitle: '引用位置',
+    factsTitle: '确定事实',
+    relatedTitle: '相关文件',
+    codeTitle: '选中代码',
+    defEmpty: '未找到定义（语言服务不可用，本地也未匹配到声明）',
+    refEmpty: '未找到引用（语言服务不可用时会退回当前文件文本匹配）',
+    loadingBody: '正在结合定义与引用位置生成解释…',
+    noModelTitle: '解释需要模型生成',
+    noModelBody: '定义与引用位置已经就绪；接入模型后会结合这些事实生成解释。',
+    failedTitle: '模型调用失败',
+    failedBody: '请检查端点地址、API Key、模型名称与网络后重试。',
+    btnConfigure: '配置模型',
+    btnRetry: '重试',
+    labelInputs: '输入 / 参数',
+    labelOutput: '输出 / 结果',
+    labelUsage: '使用场景',
+    labelCautions: '注意',
+    preciseNote: '定义与引用来自语言服务',
+    inferredNote: '语言服务不可用，定义与引用为本地推断',
+    unnamed: '（未命名）',
+    defSummaryTpl: '{n} 处',
+    refSummaryTpl: '{n} 处引用 · {f} 个文件',
+    moreRefsTpl: '另有 {n} 处未列出',
+    codeRangeTpl: 'L{start}-L{end}',
+    tokenUnit: 'tokens',
+    tokenTip: '本次解释消耗',
+    tokenInput: '输入',
+    tokenOutput: '输出',
+    tokenEstimated: '按字符估算',
+  },
+  msgNoEditor: 'CodeLadder：请先打开一个受支持的源码文件。',
+  msgUnsupported: 'CodeLadder 已支持 Python、TypeScript、C、C++、Java、Rust、Go 文件。',
+  msgNoSelection: 'CodeLadder：请先选中一段代码，或把光标放在要解释的标识符上。',
+  msgNoModel: 'CodeLadder：解释选中代码需要接入模型。',
+  msgFailed: (detail) => `CodeLadder：生成解释失败${detail ? `（${detail}）` : ''}。`,
+  statusAnalyzing: 'CodeLadder：正在生成选中代码的解释…',
+};
+
+const SELECTION_EN: SelectionText = {
+  labels: {
+    locale: 'en',
+    panelTitle: 'Explain selection',
+    kinds: {
+      function: 'function',
+      class: 'class',
+      variable: 'variable',
+      symbol: 'symbol',
+      snippet: 'code snippet',
+    },
+    badgeAi: '⚠ AI-written',
+    badgeLoading: 'Generating',
+    badgeNoModel: '⚠ No model',
+    badgeFailed: '⚠ Failed',
+    explainTitle: 'Explanation',
+    defTitle: 'Definitions',
+    refTitle: 'References',
+    factsTitle: 'Deterministic facts',
+    relatedTitle: 'Related files',
+    codeTitle: 'Selected code',
+    defEmpty: 'No definition found (the language server is unavailable and nothing matched locally).',
+    refEmpty: 'No references found (falls back to a text scan of the current file without a language server).',
+    loadingBody: 'Reading definitions and references, then writing the explanation…',
+    noModelTitle: 'Explanations need a model',
+    noModelBody: 'Definitions and references are ready; configure a model to turn them into an explanation.',
+    failedTitle: 'Model request failed',
+    failedBody: 'Check the endpoint URL, API key, model name and network, then retry.',
+    btnConfigure: 'Configure model',
+    btnRetry: 'Retry',
+    labelInputs: 'Inputs / parameters',
+    labelOutput: 'Output / result',
+    labelUsage: 'Where it is used',
+    labelCautions: 'Cautions',
+    preciseNote: 'Definitions and references from the language server',
+    inferredNote: 'Language server unavailable; definitions and references inferred locally',
+    unnamed: '(unnamed)',
+    defSummaryTpl: '{n} found',
+    refSummaryTpl: '{n} references · {f} files',
+    moreRefsTpl: '{n} more not listed',
+    codeRangeTpl: 'L{start}-L{end}',
+    tokenUnit: 'tokens',
+    tokenTip: 'Tokens used for this explanation',
+    tokenInput: 'Input',
+    tokenOutput: 'Output',
+    tokenEstimated: 'estimated from characters',
+  },
+  msgNoEditor: 'CodeLadder: open a supported source file first.',
+  msgUnsupported: 'CodeLadder supports Python, TypeScript, C, C++, Java, Rust and Go files.',
+  msgNoSelection: 'CodeLadder: select a code snippet or place the cursor on an identifier first.',
+  msgNoModel: 'CodeLadder: explaining a selection requires a model.',
+  msgFailed: (detail) => `CodeLadder: failed to generate the explanation${detail ? ` (${detail})` : ''}.`,
+  statusAnalyzing: 'CodeLadder: explaining the selected code…',
+};
+
+export function selectionText(lang: Lang): SelectionText {
+  return lang === 'zh' ? SELECTION_ZH : SELECTION_EN;
 }

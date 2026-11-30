@@ -5,7 +5,7 @@
 import type Parser from 'web-tree-sitter';
 import type { LineRange, SemanticUnit, UnitFacts, UnitKind } from '../model/types';
 import type { LanguageId } from '../lang/languages';
-import { nodeEndLine, nodeStartLine, oneLine } from './tree';
+import { nodeEndLine, nodeStartLine, oneLine, stripHashComment } from './tree';
 
 type SN = Parser.SyntaxNode;
 
@@ -79,6 +79,31 @@ const TS_PROFILE: SyntaxProfile = {
   exprNodes: ['expression_statement'],
   assignmentNodes: ['assignment_expression', 'augmented_assignment_expression'],
   callNodes: ['call_expression', 'new_expression'],
+  fileDoc: true,
+};
+
+/** Python 的声明 / 调用节点名与其它语言差异较大，单独描述一份，
+ *  供工程索引（collectDeclarations）与选区解释的类型判定复用。 */
+const PYTHON_PROFILE: SyntaxProfile = {
+  commentTypes: ['comment'],
+  strip: stripHashComment,
+  unwrapNodes: ['decorated_definition'],
+  scopeNodes: [],
+  walkOnlyNodes: [],
+  skipNodes: [],
+  importNodes: [],
+  importFromNodes: ['import_from_statement'],
+  classNodes: ['class_definition'],
+  functionNodes: ['function_definition'],
+  methodNodes: [],
+  fieldNodes: [],
+  variableNodes: ['assignment', 'pattern_list'],
+  ifNodes: ['if_statement'],
+  loopNodes: ['for_statement', 'while_statement'],
+  returnNodes: ['return_statement'],
+  exprNodes: ['expression_statement'],
+  assignmentNodes: ['assignment', 'augmented_assignment'],
+  callNodes: ['call'],
   fileDoc: true,
 };
 
@@ -188,6 +213,8 @@ const GO_PROFILE: SyntaxProfile = {
 
 export function syntaxProfile(lang: LanguageId): SyntaxProfile {
   switch (lang) {
+    case 'python':
+      return PYTHON_PROFILE;
     case 'typescript':
     case 'tsx':
       return TS_PROFILE;
@@ -329,6 +356,7 @@ export function collectDeclarations(root: SN, lang: LanguageId): DeclaredSymbol[
     let target = node;
     if (p.unwrapNodes.includes(target.type)) {
       const inner = target.childForFieldName('declaration')
+        ?? target.childForFieldName('definition')
         ?? target.namedChildren.find((c) => !p.commentTypes.includes(c.type));
       if (!inner) {
         return;

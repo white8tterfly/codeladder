@@ -91,6 +91,22 @@ export class ProjectIndex {
     return this.files.get(rel);
   }
 
+  /** 按符号名查找工程内定义（只含类 / 函数），供选区解释兜底 */
+  public findSymbols(name: string): Array<{ uri: vscode.Uri; relPath: string; info: SymbolInfo }> {
+    const out: Array<{ uri: vscode.Uri; relPath: string; info: SymbolInfo }> = [];
+    if (!name) {
+      return out;
+    }
+    for (const file of this.files.values()) {
+      for (const sym of file.symbols) {
+        if (sym.name === name) {
+          out.push({ uri: file.uri, relPath: file.relPath, info: sym });
+        }
+      }
+    }
+    return out;
+  }
+
   public getModule(moduleName: string): SourceFileInfo | undefined {
     return this.byModule.get(moduleName.toLowerCase());
   }
