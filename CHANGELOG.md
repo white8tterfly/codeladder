@@ -2,6 +2,17 @@
 
 All notable changes to CodeLadder are documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- **Call flow**: an opt-in, standalone panel that expands the active file from its detected entries (module-level calls and `main`) along the call stack. Every call site is drawn; cross-file calls resolve to their definition as clickable terminal nodes; unreachable functions are grouped as orphan flows. Clicking a node opens its definition and focuses that function's ladder block (L1, falling back to L3); the `call at` badge jumps to the call line. Recursion and oversized graphs are marked instead of expanded forever.
+- `CodeLadder: Show Call Flow` (`codeReadable.showFlow`), plus a prompt after a successful four-tier run asking whether to draw the flow. The feature stays off unless the user accepts, and auto-refresh never prompts.
+
+### Changed
+
+- The repository now follows spec-driven development. Specs live under `specs/`; the call flow spec is at `specs/call-flow/spec.md`.
+
 ## [0.1.12] - 2026-11-30
 
 ### Added

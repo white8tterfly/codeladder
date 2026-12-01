@@ -106,6 +106,12 @@ export class ExplainPanel {
     this.post({ type: 'focusBlocks', indexes });
   }
 
+  /** 从调用流程跳转：切到该函数的解释档位（L1 优先，回退 L3）并定位解释块 */
+  public focusFunction(unitIndex: number): void {
+    this.show();
+    this.post({ type: 'focusFunction', unitIndex });
+  }
+
   /** 更新本次分析的 token 用量；传 null 隐藏 */
   public setUsage(usage: TokenUsage | null): void {
     this.post({ type: 'usage', usage });
@@ -587,10 +593,12 @@ const JS = `
     var active = {};
     for(var i=0;i<indexes.length;i++) active[indexes[i]] = true;
     var all = document.querySelectorAll('.block');
+    var found = false;
     for(var j=0;j<all.length;j++){
       var units = (all[j].getAttribute('data-units') || '').split(',').map(function(v){ return parseInt(v, 10); });
       var hit = false;
       for(var k=0;k<units.length;k++){ if(active[units[k]]){ hit = true; break; } }
+      if(hit){ found = true; }
       if(hit) all[j].classList.add('active'); else all[j].classList.remove('active');
     }
     if(indexes.length){
@@ -600,7 +608,25 @@ const JS = `
         for(var n=0;n<u2.length;n++){ if(u2[n] === indexes[0]){ target = all[m]; break; } }
         if(target) break;
       }
-      if(target) target.scrollIntoView({behavior:'smooth', block:'center'});
+      if(target){ target.scrollIntoView({behavior:'smooth', block:'center'}); found = true; }
+    }
+    return found;
+  }
+
+  // 从调用流程图跳过来：优先 L1（模型写好的解释），没有对应块就退回 L3
+  function focusUnit(unitIndex){
+    var preferL1 = semState() === 'ready';
+    currentTier = preferL1 ? 'L1' : 'L3';
+    applyTier(currentTier);
+    renderTierbar();
+    renderBlocks();
+    if(focusBlocks([unitIndex])){ return; }
+    if(preferL1){
+      currentTier = 'L3';
+      applyTier(currentTier);
+      renderTierbar();
+      renderBlocks();
+      focusBlocks([unitIndex]);
     }
   }
 
@@ -697,6 +723,8 @@ const JS = `
       setBusy(msg.on);
     } else if(msg.type === 'focusBlocks'){
       focusBlocks(msg.indexes);
+    } else if(msg.type === 'focusFunction'){
+      focusUnit(msg.unitIndex);
     }
   });
 

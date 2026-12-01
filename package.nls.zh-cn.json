@@ -1,6 +1,7 @@
 {
   "cmd.explain": "生成四档解释",
   "cmd.explainSelection": "解释选中的代码",
+  "cmd.showFlow": "生成调用流程图",
   "cmd.refresh": "重新生成",
   "cmd.rebuildIndex": "重建工程索引",
   "config.language.auto": "跟随 IDE 显示语言（中文环境用中文，其余用英文）",

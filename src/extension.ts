@@ -10,18 +10,28 @@ import type { ProjectionPayload } from './projector/projector';
 import type { SemanticUnit } from './model/types';
 import { HighlightManager } from './highlight/decorator';
 import { ExplainPanel } from './ui/panel';
+import { FlowPanel } from './ui/flowPanel';
 import { ProjectIndex } from './index/projectIndex';
+import type { SourceFileInfo } from './index/projectIndex';
 import { buildFileContext } from './context/contextBuilder';
 import { enrichWithLlm } from './llm/client';
 import type { LlmOutcome, TokenUsage } from './llm/client';
 import { AnalysisCache, groupTextKey, hashText, planAnalysis } from './llm/analysisCache';
 import { buildExplainGroups } from './parser/groups';
+import { buildCallFlow, calleeBaseName } from './flow/callFlow';
+import type { CallFlow, FlowResolver, FlowTarget } from './flow/callFlow';
 import { registerSelectionExplainer } from './selection/explainSelection';
-import { getLang, uiText } from './i18n';
-import type { Lang } from './i18n';
+import { flowText, getLang, uiText } from './i18n';
+import type { FlowText, Lang, UiText } from './i18n';
+import type { LanguageId } from './lang/languages';
 
 let panel: ExplainPanel | undefined;
+let flowPanel: FlowPanel | undefined;
 let highlight: HighlightManager | undefined;
+/** 最近一次阶梯面板内容：从调用流程跳回来时用于恢复并定位解释块 */
+let lastLadderView: { payload: ProjectionPayload; ui: UiText; docKey: string } | undefined;
+/** 避免用户连续触发时叠加多个「是否生成流程图」弹窗 */
+let flowOfferPending = false;
 let currentUnits: SemanticUnit[] = [];
 let currentDocUri: vscode.Uri | undefined;
 let explainToken = 0;
@@ -56,6 +66,7 @@ let autoRefreshTimer: ReturnType<typeof setTimeout> | undefined;
 export function activate(context: vscode.ExtensionContext): void {
   panel = new ExplainPanel(context.extensionUri);
   highlight = new HighlightManager();
+  context.subscriptions.push({ dispose: () => flowPanel?.dispose() });
 
   analysisCache.load(context.workspaceState.get(ANALYSIS_CACHE_KEY), modelFingerprint());
   saveAnalysisCache = (): void => {
@@ -90,6 +101,7 @@ export function activate(context: vscode.ExtensionContext): void {
       sessionUsage = stored.usage;
       sessionUsageDoc = stored.uri;
       currentPanel.adopt(webviewPanel);
+      lastLadderView = { payload: stored.payload, ui: uiText(stored.lang), docKey: stored.uri };
       currentPanel.render(stored.payload, uiText(stored.lang));
       currentPanel.setUsage(stored.usage);
       // 重建行号到语义单元的映射，让光标联动继续可用；纯本地计算，不碰模型
@@ -151,13 +163,13 @@ export function activate(context: vscode.ExtensionContext): void {
         break;
       }
       case 'retry': {
-        await runExplain(visibleTargetEditor());
+        await runExplain(visibleTargetEditor(), false, true);
         break;
       }
       case 'reparse': {
         panel?.setBusy(true);
         try {
-          await runExplain(visibleTargetEditor(), true);
+          await runExplain(visibleTargetEditor(), true, true);
         } finally {
           panel?.setBusy(false);
         }
@@ -172,8 +184,16 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(registerSelectionExplainer({ index: projectIndex, highlight }));
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('codeReadable.explain', () => runExplain()),
-    vscode.commands.registerCommand('codeReadable.refresh', () => runExplain()),
+    vscode.commands.registerCommand('codeReadable.explain', () => runExplain(undefined, false, true)),
+    vscode.commands.registerCommand('codeReadable.refresh', () => runExplain(undefined, false, true)),
+    vscode.commands.registerCommand('codeReadable.showFlow', async () => {
+      const editor = vscode.window.activeTextEditor;
+      if (!editor) {
+        vscode.window.showInformationMessage(uiText(getLang()).msgNoEditor);
+        return;
+      }
+      await openFlowFor(editor);
+    }),
     vscode.commands.registerCommand('codeReadable.rebuildIndex', async () => {
       const ui = uiText(getLang());
       await vscode.window.withProgress(
@@ -196,6 +216,7 @@ export function activate(context: vscode.ExtensionContext): void {
         return;
       }
       panel?.setUi(uiText(getLang()));
+      flowPanel?.setUi(flowText(getLang()));
       if (!panel?.visible) {
         return;
       }
@@ -227,6 +248,7 @@ export function deactivate(): void {
     autoRefreshTimer = undefined;
   }
   highlight?.dispose();
+  flowPanel?.dispose();
 }
 
 /** 叠加两次用量；没有增量时保留原值，避免把已有数字刷成 0 */
@@ -271,8 +293,11 @@ async function revealTargetEditor(): Promise<vscode.TextEditor | undefined> {
   return vscode.window.showTextDocument(doc, { preview: false, viewColumn: vscode.ViewColumn.One });
 }
 
-/** 手动「重新解析」时 force=true：跳过缓存，全部重新送给模型 */
-async function runExplain(target?: vscode.TextEditor, force = false): Promise<void> {
+/**
+ * 手动「重新解析」时 force=true：跳过缓存，全部重新送给模型。
+ * offerFlow=true 时，本次生成结束后询问是否同时绘制调用流程图（默认不自动打开）。
+ */
+async function runExplain(target?: vscode.TextEditor, force = false, offerFlow = false): Promise<void> {
   const lang = getLang();
   const ui = uiText(lang);
   const editor = target ?? vscode.window.activeTextEditor;
@@ -324,7 +349,7 @@ async function runExplain(target?: vscode.TextEditor, force = false): Promise<vo
       state: 'loading',
       tech: ctx.tech,
     };
-    panel?.render(payload, ui);
+    showLadder(payload, ui, docKey);
     panel?.setUsage(sessionUsage);
 
     // 初始聚焦当前光标所在行对应的语义单元
@@ -366,11 +391,14 @@ async function runExplain(target?: vscode.TextEditor, force = false): Promise<vo
         state: 'ready',
         tech: ctx.tech,
       };
-      panel?.render(payload, ui);
+      showLadder(payload, ui, docKey);
       panel?.setUsage(sessionUsage);
       panel?.focusBlocks(unitsCoveringLine(currentUnits, line));
       saveLastView({ uri: docKey, lang, hash: hashText(parsed.source), line, payload, usage: sessionUsage });
       vscode.window.setStatusBarMessage(ui.statusLlmCached, 4000);
+      if (offerFlow) {
+        void offerFlowPanel(editor);
+      }
       return;
     }
 
@@ -406,7 +434,7 @@ async function runExplain(target?: vscode.TextEditor, force = false): Promise<vo
         state: outcome.reason === 'no-model' ? 'no-model' : 'failed',
         error: outcome.detail,
       };
-      panel?.render(payload, ui);
+      showLadder(payload, ui, docKey);
       sessionUsage = addUsage(baseUsage, runUsage);
       panel?.setUsage(sessionUsage);
       panel?.focusBlocks(unitsCoveringLine(currentUnits, line));
@@ -453,7 +481,7 @@ async function runExplain(target?: vscode.TextEditor, force = false): Promise<vo
       state: 'ready',
       tech: ctx.tech,
     };
-    panel?.render(payload, ui);
+    showLadder(payload, ui, docKey);
     sessionUsage = addUsage(baseUsage, outcome.usage ?? runUsage);
     panel?.setUsage(sessionUsage);
     panel?.focusBlocks(unitsCoveringLine(currentUnits, line));
@@ -463,6 +491,9 @@ async function runExplain(target?: vscode.TextEditor, force = false): Promise<vo
     const covered = Object.keys(outcome.l1).length + Object.keys(outcome.l2).length;
     if (changedGroups > 0 && covered < changedGroups) {
       vscode.window.setStatusBarMessage(ui.statusLlmPartial(covered, changedGroups), 8000);
+    }
+    if (offerFlow) {
+      void offerFlowPanel(editor);
     }
   } catch (err) {
     vscode.window.showErrorMessage(`${ui.errPrefix}${err instanceof Error ? err.message : String(err)}`);
@@ -537,4 +568,211 @@ async function ensureProjectIndex(title: string): Promise<void> {
     { location: vscode.ProgressLocation.Notification, title },
     () => projectIndex.ensure(),
   );
+}
+
+/** 渲染阶梯面板，同时记住最近一次内容，供流程图跳回定位 */
+function showLadder(payload: ProjectionPayload, ui: UiText, docKey: string): void {
+  lastLadderView = { payload, ui, docKey };
+  panel?.render(payload, ui);
+}
+
+/** 生成阶梯后询问是否绘制调用流程图：默认不自动打开，由用户确认 */
+async function offerFlowPanel(editor: vscode.TextEditor): Promise<void> {
+  if (flowOfferPending) {
+    return;
+  }
+  flowOfferPending = true;
+  try {
+    const ui = uiText(getLang());
+    const choice = await vscode.window.showInformationMessage(ui.flowOffer, ui.flowOpen, ui.flowLater);
+    if (choice === ui.flowOpen) {
+      await openFlowFor(editor);
+    }
+  } catch {
+    // 询问失败不应影响已经展示的阶梯解释
+  } finally {
+    flowOfferPending = false;
+  }
+}
+
+function ensureFlowPanel(): FlowPanel {
+  if (!flowPanel) {
+    const text: FlowText = flowText(getLang());
+    flowPanel = new FlowPanel(text);
+    flowPanel.setMessageHandler((msg) => {
+      void handleFlowMessage(msg);
+    });
+  }
+  return flowPanel;
+}
+
+/** 为指定编辑器构建并展示调用流程图 */
+async function openFlowFor(editor: vscode.TextEditor): Promise<void> {
+  const ui = uiText(getLang());
+  const languageId = fromVscodeLanguageId(editor.document.languageId);
+  if (!languageId) {
+    vscode.window.showWarningMessage(ui.msgUnsupported);
+    return;
+  }
+  try {
+    const flow = await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Window, title: ui.flowProgress },
+      () => buildFlowFor(editor, languageId),
+    );
+    ensureFlowPanel().render(flow, flowText(getLang()));
+  } catch (err) {
+    vscode.window.showErrorMessage(`${ui.errPrefix}${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+async function buildFlowFor(editor: vscode.TextEditor, languageId: LanguageId): Promise<CallFlow> {
+  const ui = uiText(getLang());
+  await ensureParser(languageId);
+  await ensureProjectIndex(ui.progressIndexing);
+  const parsed = parseSource(languageId, editor.document.getText());
+  try {
+    const units = deriveSemanticUnits(parsed.root, languageId);
+    const self = projectIndex.getByUri(editor.document.uri);
+    return buildCallFlow({
+      root: parsed.root,
+      lang: languageId,
+      units,
+      relPath: self?.relPath
+        ?? vscode.workspace.asRelativePath(editor.document.uri, false).replace(/\\/g, '/'),
+      fileUri: editor.document.uri.toString(),
+      resolver: flowResolverFor(self),
+    });
+  } finally {
+    parsed.tree.delete();
+  }
+}
+
+/** 调用目标兜底：在当前文件解析不到时，按 import / 工程索引找到定义位置 */
+function flowResolverFor(self: SourceFileInfo | undefined): FlowResolver {
+  return {
+    resolveExternal(callee: string): FlowTarget | undefined {
+      const base = calleeBaseName(callee);
+      if (!base) {
+        return undefined;
+      }
+      if (self) {
+        // 1. 显式 import 进来的名字优先
+        for (const imp of self.imports) {
+          if (imp.names.length > 0 && !imp.names.includes(base)) {
+            continue;
+          }
+          const target = projectIndex.resolveImport(self, imp.module);
+          const sym = target?.symbols.find((s) => s.name === base && s.kind === 'function');
+          if (target && sym) {
+            return { file: target.relPath, line: sym.line, uri: target.uri.toString() };
+          }
+        }
+        // 2. module.func / utils.func 形式：只在对应模块里找
+        const parts = callee.replace(/::<[^>]*>/g, '').split(/[.:]+/).filter(Boolean);
+        const qualifier = parts.length >= 2 ? parts[parts.length - 2] : '';
+        if (qualifier && qualifier !== base) {
+          for (const imp of self.imports) {
+            const moduleBase = imp.module.split(/[./]/).filter(Boolean).pop();
+            if (moduleBase !== qualifier && !imp.names.includes(qualifier)) {
+              continue;
+            }
+            const target = projectIndex.resolveImport(self, imp.module);
+            const sym = target?.symbols.find((s) => s.name === base && s.kind === 'function');
+            if (target && sym) {
+              return { file: target.relPath, line: sym.line, uri: target.uri.toString() };
+            }
+          }
+        }
+      }
+      // 3. 全工程同名函数兜底
+      const hits = projectIndex.findSymbols(base).filter((h) => h.info.kind === 'function');
+      if (hits.length === 0) {
+        return undefined;
+      }
+      const hit = hits.find((h) => h.relPath === self?.relPath) ?? hits[0];
+      return { file: hit.relPath, line: hit.info.line, uri: hit.uri.toString() };
+    },
+  };
+}
+
+async function handleFlowMessage(msg: any): Promise<void> {
+  if (!msg || typeof msg !== 'object') {
+    return;
+  }
+  switch (msg.type) {
+    case 'jump':
+      await openFlowTarget(
+        typeof msg.uri === 'string' ? msg.uri : undefined,
+        Number(msg.line) || 1,
+        Number(msg.endLine) || Number(msg.line) || 1,
+        typeof msg.unitIndex === 'number' ? msg.unitIndex : -1,
+      );
+      break;
+    case 'jumpCall':
+      await openFlowTarget(
+        typeof msg.uri === 'string' ? msg.uri : currentDocUri?.toString(),
+        Number(msg.line) || 1,
+        Number(msg.line) || 1,
+        -1,
+      );
+      break;
+    default:
+      break;
+  }
+}
+
+/**
+ * 流程图节点跳转：打开定义并把光标放到对应行；
+ * 若目标在当前已生成阶梯的文件里，同时定位到该函数的解释块。
+ */
+async function openFlowTarget(
+  uriStr: string | undefined,
+  line: number,
+  endLine: number,
+  unitIndex: number,
+): Promise<void> {
+  if (!uriStr) {
+    return;
+  }
+  let doc: vscode.TextDocument;
+  try {
+    doc = await vscode.workspace.openTextDocument(vscode.Uri.parse(uriStr));
+  } catch {
+    return;
+  }
+  const editor = await vscode.window.showTextDocument(doc, {
+    preview: false,
+    viewColumn: vscode.ViewColumn.One,
+  });
+  const last = Math.max(1, doc.lineCount);
+  const startLine = clampLine(line, last);
+  const end = clampLine(Math.max(startLine, endLine), last);
+  const startPos = new vscode.Position(startLine - 1, 0);
+  const endPos = new vscode.Position(end - 1, doc.lineAt(end - 1).text.length);
+  editor.selection = new vscode.Selection(startPos, endPos);
+  editor.revealRange(new vscode.Range(startPos, endPos), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+  highlight?.pin(editor, [{ start: startLine, end }]);
+
+  if (unitIndex >= 0) {
+    focusLadderFunction(uriStr, unitIndex);
+  } else if (uriStr !== currentDocUri?.toString() && uriStr !== lastLadderView?.docKey) {
+    vscode.window.setStatusBarMessage(uiText(getLang()).flowCrossFile, 5000);
+  }
+}
+
+/** 让阶梯面板切到目标函数的解释块；没有对应文件的阶梯内容时只给提示 */
+function focusLadderFunction(uriStr: string, unitIndex: number): void {
+  const view = lastLadderView;
+  if (!panel || !view || view.docKey !== uriStr) {
+    vscode.window.setStatusBarMessage(uiText(getLang()).flowNoLadder, 5000);
+    return;
+  }
+  if (!panel.visible) {
+    panel.render(view.payload, view.ui);
+  }
+  panel.focusFunction(unitIndex);
+}
+
+function clampLine(line: number, max: number): number {
+  return Math.min(Math.max(1, Math.floor(line)), max);
 }

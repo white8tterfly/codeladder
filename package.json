@@ -44,6 +44,7 @@
   ],
   "activationEvents": [
     "onWebviewPanel:codeReadable.explain",
+    "onCommand:codeReadable.showFlow",
     "onLanguage:python",
     "onLanguage:typescript",
     "onLanguage:typescriptreact",
@@ -67,6 +68,12 @@
         "title": "%cmd.explainSelection%",
         "category": "CodeLadder",
         "icon": "$(symbol-method)"
+      },
+      {
+        "command": "codeReadable.showFlow",
+        "title": "%cmd.showFlow%",
+        "category": "CodeLadder",
+        "icon": "$(type-hierarchy)"
       },
       {
         "command": "codeReadable.refresh",
@@ -154,6 +161,11 @@
           "command": "codeReadable.explain",
           "when": "resourceLangId == python || resourceLangId == typescript || resourceLangId == typescriptreact || resourceLangId == c || resourceLangId == cpp || resourceLangId == java || resourceLangId == rust || resourceLangId == go",
           "group": "navigation@1"
+        },
+        {
+          "command": "codeReadable.showFlow",
+          "when": "resourceLangId == python || resourceLangId == typescript || resourceLangId == typescriptreact || resourceLangId == c || resourceLangId == cpp || resourceLangId == java || resourceLangId == rust || resourceLangId == go",
+          "group": "navigation@2"
         }
       ],
       "editor/title": [

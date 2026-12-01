@@ -24,6 +24,7 @@ Works with **Python, TypeScript, C, C++, Java, Rust and Go**.
 - [How it works](#how-it-works)
 - [Privacy](#privacy)
 - [Troubleshooting](#troubleshooting)
+- [Spec-driven development](#spec-driven-development)
 - [Changelog](#changelog)
 - [Maintainer](#maintainer)
 - [Contributing](#contributing)
@@ -121,6 +122,16 @@ Select a function, a variable or any code fragment — or just place the cursor 
 
 Definitions and references come from the language server of the active language when one is installed (Pylance, the TypeScript server, clangd, jdtls, rust-analyzer, gopls, …). Without one, CodeLadder falls back to its bundled syntax tree and project index, marks the result as locally inferred, and still explains the code.
 
+### Call flow
+
+The call flow is opt-in. After a four-tier explanation finishes, CodeLadder asks whether to draw the call flow as well; you can also run **CodeLadder: Show Call Flow** at any time. It opens in a separate panel and expands from the detected entries — module-level calls and `main` functions — along the call stack:
+
+- every call site in the file is drawn, including calls resolved to other files (dashed terminal nodes),
+- clicking a node opens its definition and focuses that function's ladder block (L1, falling back to L3),
+- clicking the **call at** badge jumps to the call line,
+- functions no entry reaches are drawn separately under **Orphan functions / flows**,
+- recursion and overly large graphs are marked instead of expanded forever.
+
 ### Commands
 
 | Command | ID | Description |
@@ -128,6 +139,7 @@ Definitions and references come from the language server of the active language 
 | **CodeLadder: Generate Four Tiers** | `codeReadable.explain` | Parse the active file and open the four-tier panel |
 | **CodeLadder: Regenerate** | `codeReadable.refresh` | Re-run the explanation for the active file |
 | **CodeLadder: Explain Selection** | `codeReadable.explainSelection` | Explain the selected code, with definitions and references |
+| **CodeLadder: Show Call Flow** | `codeReadable.showFlow` | Draw the call flow for the active file in a separate panel |
 | **CodeLadder: Rebuild Project Index** | `codeReadable.rebuildIndex` | Rescan the workspace and rebuild the project index |
 
 The index also updates automatically when a supported file is saved.
@@ -239,6 +251,13 @@ The API key is stored in plain text in your settings file, so only use it on a p
 - **The context card is empty.** — the workspace has not been indexed yet, or the file sits outside the workspace folder. Run **Rebuild Project Index**.
 - **Blocks point at the wrong lines after editing.** — run **Regenerate**; the panel always reflects the last generation.
 - **First run is slow on a large repository.** — indexing is capped and cached in memory, so later runs reuse it.
+
+## Spec-driven development
+
+This repository follows spec-driven development (SDD) since 2026-12-01. Every feature starts from a spec under [`specs/`](specs/README.md), and behavior changes update the spec before the code.
+
+- [SDD conventions and workflow](specs/README.md)
+- [Call flow spec](specs/call-flow/spec.md)
 
 ## Changelog
 

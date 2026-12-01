@@ -68,6 +68,40 @@ export interface UiText {
   msgNoUnits: string;
   msgConfigHint: string;
   errPrefix: string;
+  /** 生成阶梯后询问是否同时绘制调用流程图 */
+  flowOffer: string;
+  flowOpen: string;
+  flowLater: string;
+  flowProgress: string;
+  flowNoLadder: string;
+  flowCrossFile: string;
+}
+
+/** 独立调用流程图面板的文案（全部为可序列化字符串） */
+export interface FlowText {
+  locale: string;
+  windowTitle: string;
+  sub: string;
+  entryTitle: string;
+  entryEmpty: string;
+  orphanTitle: string;
+  orphanEmpty: string;
+  kindEntry: string;
+  kindModule: string;
+  kindFunction: string;
+  kindExternal: string;
+  kindUnresolved: string;
+  cycle: string;
+  truncated: string;
+  callAt: string;
+  statFunctions: string;
+  statCalls: string;
+  statExternal: string;
+  statOrphans: string;
+  showExternal: string;
+  hint: string;
+  empty: string;
+  truncatedNote: string;
 }
 
 export interface SelectionLabels {
@@ -175,6 +209,12 @@ const ZH: UiText = {
   msgNoUnits: 'CodeLadder：未能从该文件解析出可解释的代码块。',
   msgConfigHint: 'CodeLadder：在设置 codeLadder.language 中切换中英文（auto 跟随 IDE 语言）。',
   errPrefix: 'CodeLadder 解析失败：',
+  flowOffer: 'CodeLadder：要同时绘制这个文件的调用流程图吗？',
+  flowOpen: '生成流程图',
+  flowLater: '暂不需要',
+  flowProgress: 'CodeLadder：正在构建调用流程图…',
+  flowNoLadder: 'CodeLadder：该函数所在文件还没有生成阶梯解释。',
+  flowCrossFile: 'CodeLadder：已打开定义位置；阶梯解释只覆盖当前已生成的文件。',
 };
 
 const EN: UiText = {
@@ -230,6 +270,12 @@ const EN: UiText = {
   msgNoUnits: 'CodeLadder: no explainable code units found in this file.',
   msgConfigHint: 'CodeLadder: switch language with the codeLadder.language setting (auto follows the IDE language).',
   errPrefix: 'CodeLadder failed to parse: ',
+  flowOffer: 'CodeLadder: also draw the call flow for this file?',
+  flowOpen: 'Show call flow',
+  flowLater: 'Not now',
+  flowProgress: 'CodeLadder: building the call flow…',
+  flowNoLadder: 'CodeLadder: no ladder explanation has been generated for that file yet.',
+  flowCrossFile: 'CodeLadder: opened the definition; ladder explanations only cover the file analyzed here.',
 };
 
 export function uiText(lang: Lang): UiText {
@@ -348,4 +394,60 @@ const SELECTION_EN: SelectionText = {
 
 export function selectionText(lang: Lang): SelectionText {
   return lang === 'zh' ? SELECTION_ZH : SELECTION_EN;
+}
+
+const FLOW_ZH: FlowText = {
+  locale: 'zh-CN',
+  windowTitle: 'CodeLadder · 调用流程',
+  sub: '从入口按调用顺序展开 · 点击节点跳转定义并定位阶梯解释',
+  entryTitle: '入口流程',
+  entryEmpty: '没有识别到入口调用（既没有模块级调用，也没有 main 函数）。',
+  orphanTitle: '游离函数 / 游离流程',
+  orphanEmpty: '没有游离函数：文件里的函数都能从入口走到。',
+  kindEntry: '入口',
+  kindModule: '模块级代码',
+  kindFunction: '函数',
+  kindExternal: '外部文件',
+  kindUnresolved: '未解析',
+  cycle: '↩ 已在上层调用栈',
+  truncated: '… 展开已截断',
+  callAt: '调用处',
+  statFunctions: '{n} 个函数',
+  statCalls: '{n} 个调用点',
+  statExternal: '{n} 个外部 / 未解析',
+  statOrphans: '{n} 个游离函数',
+  showExternal: '包含外部 / 未解析调用',
+  hint: '点击节点跳到函数定义，并定位到阶梯解释；点「调用处」跳到调用行。',
+  empty: '这个文件里没有可绘制的函数调用。',
+  truncatedNote: '调用关系过多，流程图只展开了前 {n} 个节点。',
+};
+
+const FLOW_EN: FlowText = {
+  locale: 'en',
+  windowTitle: 'CodeLadder · Call flow',
+  sub: 'Expanded from the entry by call order · Click a node to jump to its definition and ladder block',
+  entryTitle: 'Entry flows',
+  entryEmpty: 'No entry call found (no module-level calls and no main function).',
+  orphanTitle: 'Orphan functions / flows',
+  orphanEmpty: 'No orphan functions: every function is reachable from an entry.',
+  kindEntry: 'Entry',
+  kindModule: 'Module-level code',
+  kindFunction: 'Function',
+  kindExternal: 'Other file',
+  kindUnresolved: 'Unresolved',
+  cycle: '↩ Already on the call stack',
+  truncated: '… Expansion truncated',
+  callAt: 'call at',
+  statFunctions: '{n} functions',
+  statCalls: '{n} call sites',
+  statExternal: '{n} external / unresolved',
+  statOrphans: '{n} orphan functions',
+  showExternal: 'Include external / unresolved calls',
+  hint: 'Click a node to jump to its definition and focus its ladder explanation; click "call at" to jump to the call line.',
+  empty: 'No function calls to draw in this file.',
+  truncatedNote: 'Too many calls; the flow stops after {n} nodes.',
+};
+
+export function flowText(lang: Lang): FlowText {
+  return lang === 'zh' ? FLOW_ZH : FLOW_EN;
 }
