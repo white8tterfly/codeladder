@@ -13,12 +13,15 @@
 ```
 specs/
   README.md                 # 本文件：SDD 流程与硬规则
+  project/
+    spec.md                 # L0：整个工程的总体 Spec（全局约束）
   <feature-slug>/
-    spec.md                 # 必需：需求、验收标准、设计约束、边界
+    spec.md                 # L1：模块 Spec（需求、验收标准、设计约束、边界）
     tasks.md                # 推荐：执行任务清单，任务必须映射到需求 ID
 ```
 
-- 一个功能一个目录，目录名使用小写短横线（如 `call-flow`）。
+- `project/spec.md` 是 L0 工程总纲，约束整个仓库；模块 Spec 必须服从它。
+- 一个功能一个 L1 目录，目录名使用小写短横线（如 `call-flow`）。
 - `spec.md` 是唯一需求真源；issue、聊天记录、临时笔记都不能替代它。
 - 已有 spec 的行为发生变化时，先改 spec，再改代码。
 
@@ -48,6 +51,7 @@ specs/
 
 ## 5. 当前 Spec 索引
 
-| Spec | 状态 | 说明 |
-| --- | --- | --- |
-| [call-flow/spec.md](call-flow/spec.md) | implemented | 基于函数调用栈的调用流程图、节点跳转与阶梯联动 |
+| Spec | 层级 | 状态 | 说明 |
+| --- | --- | --- | --- |
+| [project/spec.md](project/spec.md) | L0 | implemented baseline | 整个工程的定位、架构、数据契约、非功能约束与验收口径 |
+| [call-flow/spec.md](call-flow/spec.md) | L1 | implemented | 基于函数调用栈的调用流程图、节点跳转与阶梯联动 |

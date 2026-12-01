@@ -257,7 +257,8 @@ The API key is stored in plain text in your settings file, so only use it on a p
 This repository follows spec-driven development (SDD) since 2026-12-01. Every feature starts from a spec under [`specs/`](specs/README.md), and behavior changes update the spec before the code.
 
 - [SDD conventions and workflow](specs/README.md)
-- [Call flow spec](specs/call-flow/spec.md)
+- [Project engineering spec](specs/project/spec.md)
+- [Call flow module spec](specs/call-flow/spec.md)
 
 ## Changelog
 
