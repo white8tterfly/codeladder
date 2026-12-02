@@ -51,6 +51,14 @@ export interface FlowNode {
   children: FlowNode[];
 }
 
+/** 流程图生成的 token 用量；当前纯 AST 生成，固定为 0 */
+export interface FlowUsage {
+  prompt: number;
+  completion: number;
+  total: number;
+  estimated: boolean;
+}
+
 export interface CallFlow {
   file: string;
   fileUri?: string;
@@ -68,6 +76,8 @@ export interface CallFlow {
     unresolved: number;
     orphans: number;
   };
+  /** 与阶梯面板独立统计；AST-only 下为 0 */
+  usage: FlowUsage;
   truncated: boolean;
 }
 
@@ -504,6 +514,8 @@ export function buildCallFlow(options: CallFlowOptions): CallFlow {
       unresolved: unresolvedCount,
       orphans: orphanCandidates.length,
     },
+    // 流程图只做 AST 提取与索引解析，不调用模型
+    usage: { prompt: 0, completion: 0, total: 0, estimated: false },
     truncated: truncatedFlag,
   };
 }

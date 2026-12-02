@@ -2,6 +2,15 @@
 
 All notable changes to CodeLadder are documented in this file.
 
+## [0.1.14] - 2026-12-02
+
+### Changed
+
+- **Call flow is now on by default**: after a four-tier explanation finishes, the AST call flow opens automatically in its own panel. It consumes 0 tokens, so it no longer asks whether to draw it; auto-refresh only updates an already-open flow panel.
+- **Real flow chart**: the indented call stack is replaced by a box-and-arrow layered chart. Calls into the next layer go down, same-layer calls go left to right, and back/recursive edges are dashed. Multiple entries and orphan flows use tabs inside the panel.
+- **2-tier / 4-tier views**: switch between `AST` / `LLM` and `L1` / `L2` / `L3` / `L4`. AST, L3 and L4 always work; LLM/L1/L2 reuse the current file's semantic analysis, and if it is missing, CodeLadder asks before calling a model.
+- The flow panel shows a token badge; AST generation is always `0 tokens · no model call`.
+
 ## [0.1.13] - 2026-12-02
 
 ### Added

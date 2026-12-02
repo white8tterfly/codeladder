@@ -11,6 +11,7 @@ import type { SemanticUnit } from './model/types';
 import { HighlightManager } from './highlight/decorator';
 import { ExplainPanel } from './ui/panel';
 import { FlowPanel } from './ui/flowPanel';
+import type { FlowSemantic } from './ui/flowPanel';
 import { ProjectIndex } from './index/projectIndex';
 import type { SourceFileInfo } from './index/projectIndex';
 import { buildFileContext } from './context/contextBuilder';
@@ -30,8 +31,10 @@ let flowPanel: FlowPanel | undefined;
 let highlight: HighlightManager | undefined;
 /** 最近一次阶梯面板内容：从调用流程跳回来时用于恢复并定位解释块 */
 let lastLadderView: { payload: ProjectionPayload; ui: UiText; docKey: string } | undefined;
-/** 避免用户连续触发时叠加多个「是否生成流程图」弹窗 */
-let flowOfferPending = false;
+/** 流程图当前对应的文件；自动刷新时避免把别的文件的图覆盖掉 */
+let flowDocUri: string | undefined;
+/** 避免连续点击「生成并升级」叠加多个模型请求 */
+let flowUpgradePending = false;
 let currentUnits: SemanticUnit[] = [];
 let currentDocUri: vscode.Uri | undefined;
 let explainToken = 0;
@@ -295,9 +298,10 @@ async function revealTargetEditor(): Promise<vscode.TextEditor | undefined> {
 
 /**
  * 手动「重新解析」时 force=true：跳过缓存，全部重新送给模型。
- * offerFlow=true 时，本次生成结束后询问是否同时绘制调用流程图（默认不自动打开）。
+ * autoFlow=true 时，本次生成结束后自动构建并打开 AST 流程图（零 token，不再询问）。
+ * autoFlow=false 时只在流程页已经打开且文件一致时更新，避免自动刷新弹新页。
  */
-async function runExplain(target?: vscode.TextEditor, force = false, offerFlow = false): Promise<void> {
+async function runExplain(target?: vscode.TextEditor, force = false, autoFlow = false): Promise<void> {
   const lang = getLang();
   const ui = uiText(lang);
   const editor = target ?? vscode.window.activeTextEditor;
@@ -396,9 +400,7 @@ async function runExplain(target?: vscode.TextEditor, force = false, offerFlow =
       panel?.focusBlocks(unitsCoveringLine(currentUnits, line));
       saveLastView({ uri: docKey, lang, hash: hashText(parsed.source), line, payload, usage: sessionUsage });
       vscode.window.setStatusBarMessage(ui.statusLlmCached, 4000);
-      if (offerFlow) {
-        void offerFlowPanel(editor);
-      }
+      void autoUpdateFlow(editor, payload, autoFlow, languageId);
       return;
     }
 
@@ -438,6 +440,7 @@ async function runExplain(target?: vscode.TextEditor, force = false, offerFlow =
       sessionUsage = addUsage(baseUsage, runUsage);
       panel?.setUsage(sessionUsage);
       panel?.focusBlocks(unitsCoveringLine(currentUnits, line));
+      void autoUpdateFlow(editor, payload, autoFlow, languageId);
       const text = outcome.reason === 'no-model' ? ui.msgNoModel : ui.msgLlmFailed(outcome.detail ?? '');
       const action = await vscode.window.showWarningMessage(text, ui.btnConfigure, ui.btnRetry);
       if (action === ui.btnConfigure) {
@@ -492,9 +495,7 @@ async function runExplain(target?: vscode.TextEditor, force = false, offerFlow =
     if (changedGroups > 0 && covered < changedGroups) {
       vscode.window.setStatusBarMessage(ui.statusLlmPartial(covered, changedGroups), 8000);
     }
-    if (offerFlow) {
-      void offerFlowPanel(editor);
-    }
+    void autoUpdateFlow(editor, payload, autoFlow, languageId);
   } catch (err) {
     vscode.window.showErrorMessage(`${ui.errPrefix}${err instanceof Error ? err.message : String(err)}`);
   }
@@ -576,22 +577,26 @@ function showLadder(payload: ProjectionPayload, ui: UiText, docKey: string): voi
   panel?.render(payload, ui);
 }
 
-/** 生成阶梯后询问是否绘制调用流程图：默认不自动打开，由用户确认 */
-async function offerFlowPanel(editor: vscode.TextEditor): Promise<void> {
-  if (flowOfferPending) {
+/**
+ * 阶梯生成后自动更新 AST 流程图：手动命令直接打开；
+ * 自动刷新只在流程页已打开且文件一致时更新，避免突然弹新页。
+ */
+async function autoUpdateFlow(
+  editor: vscode.TextEditor,
+  payload: ProjectionPayload,
+  autoOpen: boolean,
+  languageId: LanguageId,
+): Promise<void> {
+  const docKey = editor.document.uri.toString();
+  if (!autoOpen && (!flowPanel?.visible || flowDocUri !== docKey)) {
     return;
   }
-  flowOfferPending = true;
   try {
-    const ui = uiText(getLang());
-    const choice = await vscode.window.showInformationMessage(ui.flowOffer, ui.flowOpen, ui.flowLater);
-    if (choice === ui.flowOpen) {
-      await openFlowFor(editor);
-    }
+    const flow = await buildFlowFor(editor, languageId);
+    flowDocUri = docKey;
+    ensureFlowPanel().render(flow, flowText(getLang()), semanticFromPayload(payload), autoOpen);
   } catch {
-    // 询问失败不应影响已经展示的阶梯解释
-  } finally {
-    flowOfferPending = false;
+    // 流程图失败不应影响已经展示的阶梯解释
   }
 }
 
@@ -607,19 +612,23 @@ function ensureFlowPanel(): FlowPanel {
 }
 
 /** 为指定编辑器构建并展示调用流程图 */
-async function openFlowFor(editor: vscode.TextEditor): Promise<void> {
+async function openFlowFor(editor: vscode.TextEditor, semantic?: FlowSemantic): Promise<void> {
   const ui = uiText(getLang());
   const languageId = fromVscodeLanguageId(editor.document.languageId);
   if (!languageId) {
     vscode.window.showWarningMessage(ui.msgUnsupported);
     return;
   }
+  const docKey = editor.document.uri.toString();
   try {
     const flow = await vscode.window.withProgress(
       { location: vscode.ProgressLocation.Window, title: ui.flowProgress },
       () => buildFlowFor(editor, languageId),
     );
-    ensureFlowPanel().render(flow, flowText(getLang()));
+    const sem = semantic
+      ?? (lastLadderView?.docKey === docKey ? semanticFromPayload(lastLadderView.payload) : undefined);
+    flowDocUri = docKey;
+    ensureFlowPanel().render(flow, flowText(getLang()), sem);
   } catch (err) {
     vscode.window.showErrorMessage(`${ui.errPrefix}${err instanceof Error ? err.message : String(err)}`);
   }
@@ -645,6 +654,48 @@ async function buildFlowFor(editor: vscode.TextEditor, languageId: LanguageId): 
   } finally {
     parsed.tree.delete();
   }
+}
+
+/** 从当前四档投影提取流程图节点可用的语义标签；不额外调用模型 */
+function semanticFromPayload(payload: ProjectionPayload): FlowSemantic {
+  const l1: Record<number, string> = {};
+  const l2: Record<number, string> = {};
+  const l3: Record<number, string> = {};
+  const l4: Record<number, string> = {};
+  const text = (value: string): string => value.replace(/\s+/g, ' ').trim().slice(0, 240);
+  const code = (value: string): string => value.replace(/\r/g, '').trim().slice(0, 320);
+
+  for (const block of payload.tiers.L1) {
+    const value = text(block.content);
+    if (!value) {
+      continue;
+    }
+    for (const unit of block.focusUnits) {
+      l1[unit] = value;
+    }
+  }
+  for (const block of payload.tiers.L2) {
+    const value = text(block.content);
+    if (!value) {
+      continue;
+    }
+    for (const unit of block.focusUnits) {
+      l2[unit] = l2[unit] ? `${l2[unit]} · ${value}` : value;
+    }
+  }
+  for (const block of payload.tiers.L3) {
+    const value = text(block.content);
+    if (value) {
+      l3[block.unitIndex] = value;
+    }
+  }
+  for (const block of payload.tiers.L4) {
+    const value = code(block.content);
+    if (value) {
+      l4[block.unitIndex] = value;
+    }
+  }
+  return { available: Object.keys(l1).length > 0, l1, l2, l3, l4 };
 }
 
 /** 调用目标兜底：在当前文件解析不到时，按 import / 工程索引找到定义位置 */
@@ -716,8 +767,72 @@ async function handleFlowMessage(msg: any): Promise<void> {
         -1,
       );
       break;
+    case 'upgrade':
+      await upgradeFlowLlm();
+      break;
     default:
       break;
+  }
+}
+
+/**
+ * 流程图 LLM 语义升级：先确认模型可用，再询问是否消耗 token，
+ * 确认后复用现有四档分析；流程页已打开时会自动收到新的 L1/L2。
+ */
+async function upgradeFlowLlm(): Promise<void> {
+  if (flowUpgradePending) {
+    return;
+  }
+  const ui = uiText(getLang());
+  const uriStr = flowDocUri ?? currentDocUri?.toString();
+  if (!uriStr) {
+    return;
+  }
+  if (!(await hasUsableModel())) {
+    const action = await vscode.window.showWarningMessage(ui.flowLlmNoModel, ui.btnConfigure);
+    if (action === ui.btnConfigure) {
+      await openLlmSettings();
+    }
+    return;
+  }
+  flowUpgradePending = true;
+  try {
+    const choice = await vscode.window.showInformationMessage(ui.flowLlmAsk, ui.flowLlmYes, ui.flowLlmNo);
+    if (choice !== ui.flowLlmYes) {
+      return;
+    }
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.parse(uriStr));
+    const editor = await vscode.window.showTextDocument(doc, {
+      preview: false,
+      viewColumn: vscode.ViewColumn.One,
+    });
+    // 复用既有四档语义分析；autoFlow=false，但流程页可见且文件一致，会自动刷新
+    await runExplain(editor, false, false);
+  } catch (err) {
+    vscode.window.showErrorMessage(`${ui.errPrefix}${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    flowUpgradePending = false;
+  }
+}
+
+/** 是否已有可用的模型：显式端点三要素齐全，或 IDE 暴露了至少一个模型 */
+async function hasUsableModel(): Promise<boolean> {
+  const config = vscode.workspace.getConfiguration('codeLadder.llm');
+  const legacy = vscode.workspace.getConfiguration('codeReadable.llm');
+  const pick = (key: string): string =>
+    (config.get<string>(key) ?? '').trim() || (legacy.get<string>(key) ?? '').trim();
+  if (pick('baseUrl') && pick('apiKey') && pick('model')) {
+    return true;
+  }
+  const lm = (vscode as any).lm;
+  if (!lm || typeof lm.selectChatModels !== 'function') {
+    return false;
+  }
+  try {
+    const models = await lm.selectChatModels({});
+    return Array.isArray(models) && models.length > 0;
+  } catch {
+    return false;
   }
 }
 

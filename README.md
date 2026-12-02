@@ -124,13 +124,17 @@ Definitions and references come from the language server of the active language 
 
 ### Call flow
 
-The call flow is opt-in. After a four-tier explanation finishes, CodeLadder asks whether to draw the call flow as well; you can also run **CodeLadder: Show Call Flow** at any time. It opens in a separate panel and expands from the detected entries — module-level calls and `main` functions — along the call stack:
+The AST call flow is on by default: after a four-tier explanation finishes, CodeLadder builds it automatically and opens it in a separate panel; you can also run **CodeLadder: Show Call Flow** at any time. It is drawn as a real flow chart — boxes plus arrows — rather than an indented call stack:
 
+- entries are laid out from top to bottom; calls into the next layer go down, same-layer calls go left to right, and back/recursive edges are dashed,
 - every call site in the file is drawn, including calls resolved to other files (dashed terminal nodes),
+- multiple entries and orphan flows get their own tabs inside the panel,
 - clicking a node opens its definition and focuses that function's ladder block (L1, falling back to L3),
 - clicking the **call at** badge jumps to the call line,
-- functions no entry reaches are drawn separately under **Orphan functions / flows**,
+- switch between **2 tiers** (`AST` / `LLM`) and **4 tiers** (`L1`–`L4`); AST, L3 and L4 are always available, while LLM/L1/L2 reuse the current file's semantic analysis and ask before any model call,
 - recursion and overly large graphs are marked instead of expanded forever.
+
+The AST flow consumes 0 tokens, so its token badge always shows `0 tokens · no model call`. The LLM view only changes node labels; it does not ask the model to infer new call edges.
 
 ### Commands
 

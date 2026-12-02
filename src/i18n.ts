@@ -75,6 +75,11 @@ export interface UiText {
   flowProgress: string;
   flowNoLadder: string;
   flowCrossFile: string;
+  /** 流程图 LLM 语义升级询问 */
+  flowLlmAsk: string;
+  flowLlmYes: string;
+  flowLlmNo: string;
+  flowLlmNoModel: string;
 }
 
 /** 独立调用流程图面板的文案（全部为可序列化字符串） */
@@ -102,6 +107,28 @@ export interface FlowText {
   hint: string;
   empty: string;
   truncatedNote: string;
+  tokenUnit: string;
+  tokenTip: string;
+  tokenInput: string;
+  tokenOutput: string;
+  tokenEstimated: string;
+  tokenZero: string;
+  mode2: string;
+  mode4: string;
+  tierAst: string;
+  tierLlm: string;
+  tierL1: string;
+  tierL2: string;
+  tierL3: string;
+  tierL4: string;
+  moduleLabel: string;
+  astNode: string;
+  llmMissing: string;
+  tierLocked: string;
+  llmGate: string;
+  llmUpgrade: string;
+  llmUpgrading: string;
+  edgeCalls: string;
 }
 
 export interface SelectionLabels {
@@ -215,6 +242,10 @@ const ZH: UiText = {
   flowProgress: 'CodeLadder：正在构建调用流程图…',
   flowNoLadder: 'CodeLadder：该函数所在文件还没有生成阶梯解释。',
   flowCrossFile: 'CodeLadder：已打开定义位置；阶梯解释只覆盖当前已生成的文件。',
+  flowLlmAsk: 'CodeLadder：流程图将调用模型生成 L1/L2 语义，可能消耗 token，是否继续？',
+  flowLlmYes: '继续',
+  flowLlmNo: '取消',
+  flowLlmNoModel: 'CodeLadder：当前没有可用的模型，请先配置 CodeLadder LLM 或 IDE 模型。',
 };
 
 const EN: UiText = {
@@ -276,6 +307,10 @@ const EN: UiText = {
   flowProgress: 'CodeLadder: building the call flow…',
   flowNoLadder: 'CodeLadder: no ladder explanation has been generated for that file yet.',
   flowCrossFile: 'CodeLadder: opened the definition; ladder explanations only cover the file analyzed here.',
+  flowLlmAsk: 'CodeLadder: the flow will call the model to generate L1/L2 semantics and may consume tokens. Continue?',
+  flowLlmYes: 'Continue',
+  flowLlmNo: 'Cancel',
+  flowLlmNoModel: 'CodeLadder: no model is available. Configure CodeLadder LLM or an IDE model first.',
 };
 
 export function uiText(lang: Lang): UiText {
@@ -417,9 +452,31 @@ const FLOW_ZH: FlowText = {
   statExternal: '{n} 个外部 / 未解析',
   statOrphans: '{n} 个游离函数',
   showExternal: '包含外部 / 未解析调用',
-  hint: '点击节点跳到函数定义，并定位到阶梯解释；点「调用处」跳到调用行。',
+  hint: '点击节点跳到函数定义，并定位到阶梯解释；点「调用处」跳到调用行。流程图由 AST 确定性生成，不调用模型。',
   empty: '这个文件里没有可绘制的函数调用。',
   truncatedNote: '调用关系过多，流程图只展开了前 {n} 个节点。',
+  tokenUnit: 'tokens',
+  tokenTip: '流程图生成消耗',
+  tokenInput: '输入',
+  tokenOutput: '输出',
+  tokenEstimated: '按字符估算',
+  tokenZero: '未调用模型（AST 确定性生成）',
+  mode2: '2 档',
+  mode4: '4 档',
+  tierAst: 'AST',
+  tierLlm: 'LLM',
+  tierL1: 'L1',
+  tierL2: 'L2',
+  tierL3: 'L3',
+  tierL4: 'L4',
+  moduleLabel: '模块级代码',
+  astNode: 'AST 结构',
+  llmMissing: 'LLM 语义未生成',
+  tierLocked: '需要 LLM 语义',
+  llmGate: 'LLM 档需要当前文件的 L1/L2 语义；生成四档解释后会显示在这里。',
+  llmUpgrade: '生成并升级',
+  llmUpgrading: '正在生成…',
+  edgeCalls: '调用 ×{n}',
 };
 
 const FLOW_EN: FlowText = {
@@ -443,9 +500,31 @@ const FLOW_EN: FlowText = {
   statExternal: '{n} external / unresolved',
   statOrphans: '{n} orphan functions',
   showExternal: 'Include external / unresolved calls',
-  hint: 'Click a node to jump to its definition and focus its ladder explanation; click "call at" to jump to the call line.',
+  hint: 'Click a node to jump to its definition and focus its ladder explanation; click "call at" to jump to the call line. The flow is derived deterministically from the AST and does not call a model.',
   empty: 'No function calls to draw in this file.',
   truncatedNote: 'Too many calls; the flow stops after {n} nodes.',
+  tokenUnit: 'tokens',
+  tokenTip: 'Flow generation usage',
+  tokenInput: 'Input',
+  tokenOutput: 'Output',
+  tokenEstimated: 'estimated from characters',
+  tokenZero: 'No model call (deterministic AST)',
+  mode2: '2 tiers',
+  mode4: '4 tiers',
+  tierAst: 'AST',
+  tierLlm: 'LLM',
+  tierL1: 'L1',
+  tierL2: 'L2',
+  tierL3: 'L3',
+  tierL4: 'L4',
+  moduleLabel: 'Module code',
+  astNode: 'AST structure',
+  llmMissing: 'LLM semantics not generated',
+  tierLocked: 'Needs LLM semantics',
+  llmGate: 'The LLM view needs L1/L2 semantics for this file. They appear here after the four tiers are generated.',
+  llmUpgrade: 'Generate and upgrade',
+  llmUpgrading: 'Generating…',
+  edgeCalls: '{n} calls',
 };
 
 export function flowText(lang: Lang): FlowText {
