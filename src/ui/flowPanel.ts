@@ -618,13 +618,12 @@ const FLOW_JS = `
       if(node.truncated){
         flags += '<span class="flag trunc">' + esc(UI.truncated) + '</span>';
       }
-      var unit = (node.unitIndex == null) ? -1 : node.unitIndex;
       var external = node.kind === 'external' || node.kind === 'unresolved';
       var label = labelFor(node);
       html += '<div class="gnode' + (external ? ' is-external' : '') + '"' +
         ' role="button" tabindex="0"' +
         ' style="left:' + p.x + 'px;top:' + p.y + 'px;width:' + layout.NODE_W + 'px;height:' + layout.NODE_H + 'px"' +
-        ' data-uri="' + attr(node.uri || '') + '" data-line="' + node.line + '" data-end="' + node.endLine + '" data-unit="' + unit + '">' +
+        ' data-uri="' + attr(node.uri || '') + '" data-line="' + node.line + '" data-end="' + node.endLine + '">' +
         '<div class="top"><span class="kind ' + node.kind + '">' + esc(kindLabel(node.kind)) + '</span>' +
         '<span class="name">' + esc(name) + '</span></div>' +
         (meta ? '<div class="meta">' + meta + '</div>' : '') +
@@ -796,13 +795,11 @@ const FLOW_JS = `
     }
     var card = ev.target.closest ? ev.target.closest('.gnode') : null;
     if(!card){ return; }
-    var unit = parseInt(card.getAttribute('data-unit'), 10);
     vscode.postMessage({
       type: 'jump',
       uri: card.getAttribute('data-uri'),
       line: parseInt(card.getAttribute('data-line'), 10) || 1,
-      endLine: parseInt(card.getAttribute('data-end'), 10) || 1,
-      unitIndex: isNaN(unit) ? -1 : unit
+      endLine: parseInt(card.getAttribute('data-end'), 10) || 1
     });
   });
 

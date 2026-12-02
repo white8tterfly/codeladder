@@ -54,4 +54,4 @@ specs/
 | Spec | 层级 | 状态 | 说明 |
 | --- | --- | --- | --- |
 | [project/spec.md](project/spec.md) | L0 | implemented baseline | 整个工程的定位、架构、数据契约、非功能约束与验收口径 |
-| [call-flow/spec.md](call-flow/spec.md) | L1 | implemented | 基于函数调用栈的调用流程图、节点跳转与阶梯联动 |
+| [call-flow/spec.md](call-flow/spec.md) | L1 | implemented | 基于函数调用栈的调用流程图、节点跳转与源代码关联 |

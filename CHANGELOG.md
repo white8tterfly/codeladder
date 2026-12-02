@@ -2,6 +2,13 @@
 
 All notable changes to CodeLadder are documented in this file.
 
+## [1.0.1] - 2026-12-02
+
+### Changed
+
+- **Flow and ladder are now independent**: clicking a flow node only opens its source definition and highlights the definition range. It no longer opens, switches, or scrolls the ladder panel; both panels link to source code on their own.
+- Removed the flow→ladder `focusFunction` message and the cross-panel jump code. The ladder panel keeps its own cursor-driven block focus.
+
 ## [1.0.0] - 2026-12-02
 
 First major release, based on 0.1.12. The 0.1.13 and 0.1.14 builds were internal debug builds and are superseded by this release.

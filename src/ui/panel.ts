@@ -106,12 +106,6 @@ export class ExplainPanel {
     this.post({ type: 'focusBlocks', indexes });
   }
 
-  /** 从调用流程跳转：切到该函数的解释档位（L1 优先，回退 L3）并定位解释块 */
-  public focusFunction(unitIndex: number): void {
-    this.show();
-    this.post({ type: 'focusFunction', unitIndex });
-  }
-
   /** 更新本次分析的 token 用量；传 null 隐藏 */
   public setUsage(usage: TokenUsage | null): void {
     this.post({ type: 'usage', usage });
@@ -613,23 +607,6 @@ const JS = `
     return found;
   }
 
-  // 从调用流程图跳过来：优先 L1（模型写好的解释），没有对应块就退回 L3
-  function focusUnit(unitIndex){
-    var preferL1 = semState() === 'ready';
-    currentTier = preferL1 ? 'L1' : 'L3';
-    applyTier(currentTier);
-    renderTierbar();
-    renderBlocks();
-    if(focusBlocks([unitIndex])){ return; }
-    if(preferL1){
-      currentTier = 'L3';
-      applyTier(currentTier);
-      renderTierbar();
-      renderBlocks();
-      focusBlocks([unitIndex]);
-    }
-  }
-
   document.getElementById('tierbar').addEventListener('click', function(e){
     var tab = e.target.closest('.tier-tab');
     if(!tab) return;
@@ -723,8 +700,6 @@ const JS = `
       setBusy(msg.on);
     } else if(msg.type === 'focusBlocks'){
       focusBlocks(msg.indexes);
-    } else if(msg.type === 'focusFunction'){
-      focusUnit(msg.unitIndex);
     }
   });
 

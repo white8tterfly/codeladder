@@ -73,7 +73,6 @@ export interface UiText {
   flowOpen: string;
   flowLater: string;
   flowProgress: string;
-  flowNoLadder: string;
   flowCrossFile: string;
   /** 流程图 LLM 语义升级询问 */
   flowLlmAsk: string;
@@ -240,8 +239,7 @@ const ZH: UiText = {
   flowOpen: '生成流程图',
   flowLater: '暂不需要',
   flowProgress: 'CodeLadder：正在构建调用流程图…',
-  flowNoLadder: 'CodeLadder：该函数所在文件还没有生成阶梯解释。',
-  flowCrossFile: 'CodeLadder：已打开定义位置；阶梯解释只覆盖当前已生成的文件。',
+  flowCrossFile: 'CodeLadder：已打开定义位置。',
   flowLlmAsk: 'CodeLadder：流程图将调用模型生成 L1/L2 语义，可能消耗 token，是否继续？',
   flowLlmYes: '继续',
   flowLlmNo: '取消',
@@ -305,8 +303,7 @@ const EN: UiText = {
   flowOpen: 'Show call flow',
   flowLater: 'Not now',
   flowProgress: 'CodeLadder: building the call flow…',
-  flowNoLadder: 'CodeLadder: no ladder explanation has been generated for that file yet.',
-  flowCrossFile: 'CodeLadder: opened the definition; ladder explanations only cover the file analyzed here.',
+  flowCrossFile: 'CodeLadder: opened the definition.',
   flowLlmAsk: 'CodeLadder: the flow will call the model to generate L1/L2 semantics and may consume tokens. Continue?',
   flowLlmYes: 'Continue',
   flowLlmNo: 'Cancel',
@@ -452,7 +449,7 @@ const FLOW_ZH: FlowText = {
   statExternal: '{n} 个外部 / 未解析',
   statOrphans: '{n} 个游离函数',
   showExternal: '包含外部 / 未解析调用',
-  hint: '点击节点跳到函数定义，并定位到阶梯解释；点「调用处」跳到调用行。流程图由 AST 确定性生成，不调用模型。',
+  hint: '点击节点跳到源代码定义；点「调用处」跳到调用行。流程图由 AST 确定性生成，不调用模型。',
   empty: '这个文件里没有可绘制的函数调用。',
   truncatedNote: '调用关系过多，流程图只展开了前 {n} 个节点。',
   tokenUnit: 'tokens',
@@ -500,7 +497,7 @@ const FLOW_EN: FlowText = {
   statExternal: '{n} external / unresolved',
   statOrphans: '{n} orphan functions',
   showExternal: 'Include external / unresolved calls',
-  hint: 'Click a node to jump to its definition and focus its ladder explanation; click "call at" to jump to the call line. The flow is derived deterministically from the AST and does not call a model.',
+  hint: 'Click a node to jump to its source definition; click "call at" to jump to the call line. The flow is derived deterministically from the AST and does not call a model.',
   empty: 'No function calls to draw in this file.',
   truncatedNote: 'Too many calls; the flow stops after {n} nodes.',
   tokenUnit: 'tokens',

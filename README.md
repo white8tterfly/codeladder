@@ -129,7 +129,7 @@ The AST call flow is on by default: after a four-tier explanation finishes, Code
 - entries are laid out from top to bottom; calls into the next layer go down, same-layer calls go left to right, and back/recursive edges are dashed,
 - every call site in the file is drawn, including calls resolved to other files (dashed terminal nodes),
 - multiple entries and orphan flows get their own tabs inside the panel,
-- clicking a node opens its definition and focuses that function's ladder block (L1, falling back to L3),
+- clicking a node opens its source definition; the flow and ladder panels are independent and both link to source code,
 - clicking the **call at** badge jumps to the call line,
 - switch between **2 tiers** (`AST` / `LLM`) and **4 tiers** (`L1`–`L4`); AST, L3 and L4 are always available, while LLM/L1/L2 reuse the current file's semantic analysis and ask before any model call,
 - recursion and overly large graphs are marked instead of expanded forever.

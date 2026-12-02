@@ -756,7 +756,6 @@ async function handleFlowMessage(msg: any): Promise<void> {
         typeof msg.uri === 'string' ? msg.uri : undefined,
         Number(msg.line) || 1,
         Number(msg.endLine) || Number(msg.line) || 1,
-        typeof msg.unitIndex === 'number' ? msg.unitIndex : -1,
       );
       break;
     case 'jumpCall':
@@ -764,7 +763,6 @@ async function handleFlowMessage(msg: any): Promise<void> {
         typeof msg.uri === 'string' ? msg.uri : currentDocUri?.toString(),
         Number(msg.line) || 1,
         Number(msg.line) || 1,
-        -1,
       );
       break;
     case 'upgrade':
@@ -837,14 +835,13 @@ async function hasUsableModel(): Promise<boolean> {
 }
 
 /**
- * 流程图节点跳转：打开定义并把光标放到对应行；
- * 若目标在当前已生成阶梯的文件里，同时定位到该函数的解释块。
+ * 流程图节点跳转：打开源代码定义并把光标放到对应行。
+ * 流程图与阶梯面板解耦，这里不会切换/定位阶梯面板。
  */
 async function openFlowTarget(
   uriStr: string | undefined,
   line: number,
   endLine: number,
-  unitIndex: number,
 ): Promise<void> {
   if (!uriStr) {
     return;
@@ -868,24 +865,9 @@ async function openFlowTarget(
   editor.revealRange(new vscode.Range(startPos, endPos), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
   highlight?.pin(editor, [{ start: startLine, end }]);
 
-  if (unitIndex >= 0) {
-    focusLadderFunction(uriStr, unitIndex);
-  } else if (uriStr !== currentDocUri?.toString() && uriStr !== lastLadderView?.docKey) {
+  if (uriStr !== currentDocUri?.toString()) {
     vscode.window.setStatusBarMessage(uiText(getLang()).flowCrossFile, 5000);
   }
-}
-
-/** 让阶梯面板切到目标函数的解释块；没有对应文件的阶梯内容时只给提示 */
-function focusLadderFunction(uriStr: string, unitIndex: number): void {
-  const view = lastLadderView;
-  if (!panel || !view || view.docKey !== uriStr) {
-    vscode.window.setStatusBarMessage(uiText(getLang()).flowNoLadder, 5000);
-    return;
-  }
-  if (!panel.visible) {
-    panel.render(view.payload, view.ui);
-  }
-  panel.focusFunction(unitIndex);
 }
 
 function clampLine(line: number, max: number): number {
