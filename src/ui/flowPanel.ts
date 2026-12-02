@@ -1,9 +1,7 @@
-// 调用流程图面板（独立 Webview）：方块 + 箭头的分层流程图。
+// 调用流程视图模板：与四档解释共用同一个 Webview 页面，由顶部 Viewbar 切换。
 // AST 图默认生成；LLM/L1/L2 语义标签需要四档数据，缺失时由扩展询问后再生成。
-// 节点点击 → 打开定义位置并定位阶梯解释；调用行徽标 → 跳到调用行。
+// 节点点击 → 打开源代码定义；调用行徽标 → 跳到调用行；两者都不切换视图。
 
-import * as vscode from 'vscode';
-import type { CallFlow } from '../flow/callFlow';
 import type { FlowText } from '../i18n';
 
 /** 当前文件四档投影中可供流程图使用的语义文本（按语义单元下标索引） */
@@ -15,109 +13,11 @@ export interface FlowSemantic {
   l4?: Record<number, string>;
 }
 
-export class FlowPanel implements vscode.Disposable {
-  public static readonly viewType = 'codeReadable.flow';
-
-  private panel: vscode.WebviewPanel | undefined;
-  private handler: ((msg: any) => void) | undefined;
-  private ui: FlowText;
-  private ready = false;
-  private pending: unknown[] = [];
-
-  constructor(ui: FlowText) {
-    this.ui = ui;
-  }
-
-  public setMessageHandler(cb: (msg: any) => void): void {
-    this.handler = cb;
-  }
-
-  public setUi(ui: FlowText): void {
-    this.ui = ui;
-    if (this.panel) {
-      this.panel.title = ui.windowTitle;
-      this.post({ type: 'ui', ui });
-    }
-  }
-
-  public show(): void {
-    if (this.panel) {
-      this.panel.title = this.ui.windowTitle;
-      this.panel.reveal(vscode.ViewColumn.Beside);
-      return;
-    }
-    this.attach(vscode.window.createWebviewPanel(
-      FlowPanel.viewType,
-      this.ui.windowTitle,
-      vscode.ViewColumn.Beside,
-      {
-        enableScripts: true,
-        retainContextWhenHidden: true,
-        localResourceRoots: [],
-      },
-    ));
-  }
-
-  public render(flow: CallFlow, ui?: FlowText, semantic?: FlowSemantic, reveal = true): void {
-    if (ui) {
-      this.setUi(ui);
-    }
-    if (reveal || !this.panel) {
-      this.show();
-    }
-    this.post({ type: 'render', flow, semantic });
-  }
-
-  public get visible(): boolean {
-    return !!this.panel?.visible;
-  }
-
-  public dispose(): void {
-    this.panel?.dispose();
-    this.panel = undefined;
-    this.ready = false;
-    this.pending = [];
-  }
-
-  private attach(webviewPanel: vscode.WebviewPanel): void {
-    this.panel = webviewPanel;
-    this.ready = false;
-    this.pending = [];
-    webviewPanel.webview.html = this.getHtml();
-    webviewPanel.webview.onDidReceiveMessage((msg) => {
-      if (msg && msg.type === 'ready') {
-        this.ready = true;
-        const queued = this.pending;
-        this.pending = [];
-        queued.forEach((m) => void webviewPanel.webview.postMessage(m));
-        return;
-      }
-      this.handler?.(msg);
-    });
-    webviewPanel.onDidDispose(() => {
-      if (this.panel === webviewPanel) {
-        this.panel = undefined;
-        this.ready = false;
-        this.pending = [];
-      }
-    }, null, []);
-  }
-
-  private post(msg: unknown): void {
-    if (!this.panel) {
-      return;
-    }
-    if (!this.ready) {
-      this.pending.push(msg);
-      return;
-    }
-    void this.panel.webview.postMessage(msg);
-  }
-
-  private getHtml(): string {
-    const js = FLOW_JS.replace('__UI__', JSON.stringify(this.ui));
-    return `<!DOCTYPE html>
-<html lang="${this.ui.locale}" data-theme="light">
+/** 流程视图的完整 HTML 文档；宿主面板切换视图时直接替换 webview.html */
+export function flowPanelHtml(ui: FlowText): string {
+  const js = FLOW_JS.replace('__UI__', JSON.stringify(ui));
+  return `<!DOCTYPE html>
+<html lang="${ui.locale}" data-theme="light">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -137,21 +37,25 @@ export class FlowPanel implements vscode.Disposable {
     </svg>
     <div class="brand-text">
       <h1>CodeLadder</h1>
-      <p class="sub" id="sub">${this.ui.sub}</p>
+      <p class="sub" id="sub">${ui.sub}</p>
     </div>
   </div>
+  <div class="usage-group" id="usage"></div>
   <span class="file" id="file"></span>
 </header>
+<nav class="viewbar" id="viewbar" role="tablist">
+  <button type="button" data-view="ladder" role="tab" aria-selected="false">${ui.viewLadder}</button>
+  <button type="button" data-view="flow" class="on" role="tab" aria-selected="true">${ui.viewFlow}</button>
+</nav>
+<div class="tierbar" id="tierbar" role="tablist"></div>
 <div class="toolbar">
   <div class="stats" id="stats"></div>
-  <div class="tierbar" id="tierbar">
-    <div class="seg" id="mode-seg"></div>
-    <div class="seg" id="tier-seg"></div>
+  <div class="toggles">
+    <label class="toggle"><input type="checkbox" id="show-external" checked><span id="show-external-label"></span></label>
+    <label class="toggle"><input type="checkbox" id="show-unresolved" checked><span id="show-unresolved-label"></span></label>
   </div>
-  <span class="usage" id="usage"></span>
-  <label class="toggle"><input type="checkbox" id="show-ext" checked><span id="show-ext-label"></span></label>
 </div>
-<div class="hint" id="hint">${this.ui.hint}</div>
+<div class="hint" id="hint">${ui.hint}</div>
 <div class="tabs" id="tabs"></div>
 <main>
   <div id="gate"></div>
@@ -162,7 +66,6 @@ export class FlowPanel implements vscode.Disposable {
 <script>${js}</script>
 </body>
 </html>`;
-  }
 }
 
 const FLOW_CSS = `
@@ -177,6 +80,7 @@ const FLOW_CSS = `
   --tier:#0d9488;--tier-soft:#e8f7f4;--tier-ink:#0f6b63;--tier-line:#b9e6de;
   --mono:ui-monospace,'Cascadia Mono','Cascadia Code','SF Mono',Consolas,'Liberation Mono',monospace;
   --sans:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Noto Sans SC','Hiragino Sans GB','Microsoft YaHei UI','Microsoft YaHei',sans-serif;
+  --reading:'霞鹜文楷 屏幕阅读版','LXGW WenKai Screen','霞鹜文楷','LXGW WenKai',var(--sans);
 }
 :root[data-theme="dark"]{
   --bg:#0a111c;--surface:#0f1826;--surface-2:#131f30;--surface-3:#1b2a3d;
@@ -188,44 +92,80 @@ const FLOW_CSS = `
   --shadow-2:0 16px 34px -20px rgba(0,0,0,.9);
   --tier:#2dd4bf;--tier-soft:rgba(45,212,191,.10);--tier-ink:#5eead4;--tier-line:rgba(45,212,191,.35);
 }
+:root[data-tier="L1"]{--tier:#14b8a6;--tier-soft:#e7f8f4;--tier-ink:#0f6f66;--tier-line:#b6e8df}
+:root[data-tier="L2"]{--tier:#0d9488;--tier-soft:#ddf3ee;--tier-ink:#0c635c;--tier-line:#a0e1d7}
+:root[data-tier="L3"]{--tier:#0f766e;--tier-soft:#d1eee8;--tier-ink:#0b564f;--tier-line:#89d7ca}
+:root[data-tier="L4"]{--tier:#115e59;--tier-soft:#c5eae3;--tier-ink:#0a4641;--tier-line:#74ccbf}
+:root[data-theme="dark"][data-tier="L1"]{--tier:#14b8a6;--tier-soft:rgba(20,184,166,.07);--tier-ink:#5eead4;--tier-line:rgba(94,234,212,.28)}
+:root[data-theme="dark"][data-tier="L2"]{--tier:#2dd4bf;--tier-soft:rgba(45,212,191,.10);--tier-ink:#7de9d8;--tier-line:rgba(125,233,216,.3)}
+:root[data-theme="dark"][data-tier="L3"]{--tier:#5eead4;--tier-soft:rgba(94,234,212,.13);--tier-ink:#99f6e4;--tier-line:rgba(153,246,228,.32)}
+:root[data-theme="dark"][data-tier="L4"]{--tier:#99f6e4;--tier-soft:rgba(153,246,228,.16);--tier-ink:#ccfbf1;--tier-line:rgba(204,251,241,.35)}
 *{box-sizing:border-box}
 html,body{height:100%}
-body{margin:0;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:14px;line-height:1.65;-webkit-font-smoothing:antialiased}
+body{margin:0;display:flex;flex-direction:column;position:relative;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.7;letter-spacing:0;font-kerning:normal;-webkit-font-smoothing:antialiased}
 body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
   background:
     radial-gradient(900px 260px at 18% -140px,rgba(13,148,136,.10),transparent 70%),
     linear-gradient(var(--line) 1px,transparent 1px) 0 0/100% 44px,
     linear-gradient(90deg,var(--line) 1px,transparent 1px) 0 0/44px 100%;
-  opacity:.42;mask-image:linear-gradient(180deg,rgba(0,0,0,.5),transparent 300px)}
+  opacity:.5;mask-image:linear-gradient(180deg,rgba(0,0,0,.55),transparent 320px)}
+:root[data-theme="dark"] body::before{opacity:.35}
 *:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:8px}
 
-header{position:relative;z-index:1;flex:0 0 auto;display:flex;align-items:center;gap:12px;padding:13px 18px 11px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,var(--surface),transparent)}
+header{position:relative;z-index:1;flex:0 0 auto;display:flex;align-items:center;gap:12px;flex-wrap:wrap;row-gap:6px;padding:14px 20px 12px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,var(--surface),transparent)}
 .brand{display:flex;align-items:center;gap:10px;min-width:0}
 .mark{width:26px;height:26px;flex:0 0 auto;color:var(--brand)}
 .brand-text{display:flex;flex-direction:column;min-width:0}
-.brand h1{margin:0;font-size:15px;font-weight:700;line-height:1.35}
+.brand h1{margin:0;font-size:15px;font-weight:700;letter-spacing:0;line-height:1.35}
 .brand .sub{margin:2px 0 0;font-size:11.5px;line-height:1.45;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.file{margin-left:auto;flex:0 0 auto;max-width:48%;font:11.5px var(--mono);color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:3px 9px}
+.usage-group{margin-left:auto;display:flex;align-items:center;gap:6px;flex:0 0 auto}
+.usage{display:inline-flex;align-items:center;flex:0 0 auto;white-space:nowrap;font:600 11px var(--mono);font-variant-numeric:tabular-nums;color:var(--tier-ink);background:var(--tier-soft);border:1px solid var(--tier-line);border-radius:999px;padding:3px 9px}
+.file{flex:0 0 auto;max-width:38%;font:11.5px var(--mono);color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:3px 9px}
 
-.toolbar{position:relative;z-index:1;flex:0 0 auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 18px 0}
+/* ---- 视图切换条：与阶梯视图同款 ---- */
+.viewbar{position:relative;z-index:1;flex:0 0 auto;display:flex;gap:2px;padding:6px 20px 0;border-bottom:1px solid var(--line)}
+.viewbar button{appearance:none;border:0;background:transparent;font:600 13px var(--sans);color:var(--ink-3);padding:7px 12px 10px;cursor:pointer;border-radius:8px 8px 0 0;position:relative;transition:color .15s ease,background .15s ease}
+.viewbar button:hover{color:var(--ink-2);background:var(--surface-2)}
+.viewbar button.on{color:var(--tier-ink)}
+.viewbar button.on::after{content:'';position:absolute;left:10px;right:10px;bottom:-1px;height:2px;border-radius:2px;background:var(--tier)}
+
+/* ---- 四档卡片：与阶梯面板同款 ---- */
+.tierbar{position:relative;z-index:1;flex:0 0 auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;padding:12px 20px 0}
+.tier-tab{position:relative;display:flex;flex-direction:column;gap:1px;padding:9px 11px 9px;font-family:inherit;color:var(--ink);text-align:left;cursor:pointer;background:var(--surface);border:1px solid var(--line);border-radius:11px;box-shadow:var(--shadow-1);transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease}
+.tier-tab::after{content:'';position:absolute;left:11px;right:11px;top:-1px;height:2px;border-radius:2px;background:var(--tab);opacity:.18;transition:opacity .16s ease}
+.tier-tab:hover{transform:translateY(-1px);border-color:var(--line-strong)}
+.tier-tab.active{border-color:var(--tab);box-shadow:inset 0 0 0 1px var(--tab),var(--shadow-1)}
+.tier-tab.active::after{opacity:1}
+.tier-tab.locked{opacity:.7}
+.tier-key{font:600 11px var(--mono);letter-spacing:.12em;color:var(--ink-3);transition:color .16s ease}
+.tier-tab.active .tier-key{color:var(--tab)}
+.tier-name{font-size:13.5px;font-weight:700;letter-spacing:0;line-height:1.4}
+.tier-desc{font-size:11px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tier-meter{display:flex;gap:3px;margin-top:6px}
+.tier-meter i{height:3px;flex:1;border-radius:2px;background:var(--surface-3)}
+.tier-meter i.on{background:var(--tab);opacity:.85}
+.tier-tab[data-tier="L1"]{--tab:#0d9488}
+.tier-tab[data-tier="L2"]{--tab:#0f766e}
+.tier-tab[data-tier="L3"]{--tab:#115e59}
+.tier-tab[data-tier="L4"]{--tab:#134e4a}
+:root[data-theme="dark"] .tier-tab[data-tier="L1"]{--tab:#5eead4}
+:root[data-theme="dark"] .tier-tab[data-tier="L2"]{--tab:#7de9d8}
+:root[data-theme="dark"] .tier-tab[data-tier="L3"]{--tab:#99f6e4}
+:root[data-theme="dark"] .tier-tab[data-tier="L4"]{--tab:#ccfbf1}
+
+.toolbar{position:relative;z-index:1;flex:0 0 auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 20px 0}
 .stats{display:flex;flex-wrap:wrap;gap:6px}
-.stat{font:600 10.5px/1 var(--mono);color:var(--tier-ink);background:var(--tier-soft);border:1px solid var(--tier-line);border-radius:999px;padding:4px 9px;white-space:nowrap}
-.tierbar{display:flex;align-items:center;gap:7px;flex-wrap:wrap;flex:0 0 auto}
-.seg{display:inline-flex;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:2px}
-.seg button{appearance:none;border:0;background:transparent;color:var(--ink-3);font:600 10.5px/1 var(--sans);padding:4px 9px;border-radius:999px;cursor:pointer;white-space:nowrap}
-.seg button:hover{color:var(--ink)}
-.seg button.on{background:var(--tier-soft);color:var(--tier-ink)}
-.seg button.locked{opacity:.6}
-.usage{margin-left:auto;display:inline-flex;align-items:center;flex:0 0 auto;white-space:nowrap;font:600 10.5px/1 var(--mono);font-variant-numeric:tabular-nums;color:var(--tier-ink);background:var(--tier-soft);border:1px solid var(--tier-line);border-radius:999px;padding:4px 9px}
-.toggle{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--ink-2);cursor:pointer;user-select:none;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:4px 10px 4px 8px}
+.stat{font:600 11px/1 var(--mono);color:var(--ink-2);background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:3px 9px;white-space:nowrap}
+.toggles{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+.toggle{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--ink-2);cursor:pointer;user-select:none;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:3px 9px 3px 7px}
 .toggle input{accent-color:var(--tier);margin:0}
-.hint{position:relative;z-index:1;flex:0 0 auto;padding:8px 18px 9px;font-size:11.5px;line-height:1.6;color:var(--ink-3)}
+.hint{position:relative;z-index:1;flex:0 0 auto;padding:9px 20px 11px;font-size:12px;line-height:1.6;color:var(--ink-3)}
 
-.tabs{position:relative;z-index:1;flex:0 0 auto;display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:0 18px 10px}
+.tabs{position:relative;z-index:1;flex:0 0 auto;display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:0 20px 10px}
 .tabs:empty{display:none}
-.tabs button{appearance:none;border:1px solid var(--line);background:var(--surface);color:var(--ink-3);font:600 10.5px/1 var(--mono);border-radius:999px;padding:5px 10px;cursor:pointer;white-space:nowrap}
-.tabs button:hover{border-color:var(--tier);color:var(--ink)}
-.tabs button.on{background:var(--tier-soft);border-color:var(--tier-line);color:var(--tier-ink)}
+.tabs button{appearance:none;border:1px solid transparent;background:transparent;color:var(--ink-3);font:600 11px/1 var(--mono);letter-spacing:.04em;border-radius:6px;padding:5px 9px;cursor:pointer;white-space:nowrap;transition:background .15s ease,color .15s ease,border-color .15s ease}
+.tabs button:hover{background:var(--surface-2);color:var(--ink-2)}
+.tabs button.on{background:var(--tier-soft);border-color:var(--tier);color:var(--ink)}
 
 main{position:relative;z-index:1;flex:1 1 auto;overflow:auto;min-height:0;scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}
 .graph{position:relative;margin:0 auto 24px;min-height:140px}
@@ -234,41 +174,46 @@ main{position:relative;z-index:1;flex:1 1 auto;overflow:auto;min-height:0;scroll
 .edge.back{stroke-dasharray:4 4;opacity:.55}
 .edge-label{font:9.5px var(--mono);fill:var(--ink-3);paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round}
 
-.gnode{position:absolute;display:flex;flex-direction:column;gap:3px;padding:8px 10px 20px;background:var(--surface);border:1px solid var(--line);border-radius:11px;box-shadow:var(--shadow-1);cursor:pointer;overflow:hidden;transition:transform .15s ease,border-color .15s ease,box-shadow .15s ease,background .15s ease}
-.gnode:hover{transform:translateY(-1px);border-color:var(--tier);background:var(--surface);box-shadow:var(--shadow-2)}
+.gnode{position:absolute;display:flex;flex-direction:column;gap:3px;padding:8px 10px 20px 12px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-1);cursor:pointer;overflow:hidden;transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease,background .16s ease}
+.gnode::before{content:'';position:absolute;left:0;top:10px;bottom:10px;width:2px;border-radius:0 2px 2px 0;background:var(--tier);opacity:.45;transition:opacity .16s ease,width .16s ease}
+.gnode:hover{transform:translateY(-1px);border-color:var(--line-strong);box-shadow:var(--shadow-2)}
+.gnode:hover::before{opacity:.8;width:3px}
 .gnode.is-external{border-style:dashed;background:transparent}
+.gnode.is-external::before{display:none}
 .gnode.is-external:hover{border-color:var(--ai)}
 .gnode .top{display:flex;align-items:center;gap:6px;min-width:0;padding-right:22px}
 .gnode .name{min-width:0;font:700 12.5px var(--mono);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gnode .meta{font:10.5px var(--mono);color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.gnode .label{font-size:10.5px;line-height:1.42;color:var(--ink-2);white-space:pre-line;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:1.42em}
-.kind{flex:0 0 auto;font:700 9.5px/1 var(--sans);letter-spacing:.03em;border-radius:999px;padding:3px 6px;white-space:nowrap;color:var(--tier-ink);background:var(--tier-soft);border:1px solid var(--tier-line)}
+.gnode .label{font-family:var(--reading);font-size:11.5px;line-height:1.5;color:var(--ink-2);white-space:pre-line;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:1.5em}
+.kind{flex:0 0 auto;font:700 10.5px/1 var(--sans);letter-spacing:.03em;border-radius:999px;padding:2px 7px;white-space:nowrap;color:var(--tier-ink);background:var(--tier-soft);border:1px solid var(--tier-line)}
 .kind.module{color:var(--tier-ink);background:var(--tier-soft)}
 .kind.function{color:var(--ok);background:var(--ok-bg);border-color:transparent}
 .kind.external{color:var(--ai);background:var(--ai-bg);border-color:transparent}
 .kind.unresolved{color:var(--ink-3);background:var(--surface-3);border-color:transparent}
-.gcall{position:absolute;right:7px;bottom:5px;appearance:none;font:600 9.5px/1 var(--mono);color:var(--tier-ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:3px 6px;cursor:pointer}
-.gcall:hover{border-color:var(--tier);background:var(--tier-soft)}
-.flag{position:absolute;right:6px;top:6px;font:600 9px/1 var(--sans);border-radius:999px;padding:3px 6px;white-space:nowrap}
+.gcall{position:absolute;right:7px;bottom:5px;appearance:none;font:600 11px/1 var(--mono);font-variant-numeric:tabular-nums;color:var(--tier-ink);background:var(--tier-soft);border:1px solid transparent;border-radius:6px;padding:1px 6px;cursor:pointer;transition:border-color .12s ease,background .12s ease}
+.gcall:hover{border-color:var(--tier);background:var(--surface)}
+.flag{position:absolute;right:6px;top:6px;font:700 9.5px/1 var(--sans);border-radius:999px;padding:2px 7px;white-space:nowrap}
 .flag.cycle{color:var(--ai);background:var(--ai-bg)}
 .flag.trunc{color:var(--ink-3);background:var(--surface-3)}
 
-.gate{position:relative;z-index:1;display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 18px 10px;padding:9px 12px;border:1px solid var(--tier-line);background:var(--tier-soft);border-radius:10px;font-size:12px;line-height:1.6;color:var(--ink-2)}
+.gate{position:relative;z-index:1;display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 20px 10px;padding:10px 14px;border:1px dashed var(--line-strong);background:var(--surface);border-radius:12px;box-shadow:var(--shadow-1);font-size:12.5px;line-height:1.7;color:var(--ink-2)}
 .gate:empty{display:none}
-.gate button{appearance:none;border:1px solid var(--tier-line);background:var(--surface);color:var(--tier-ink);font:600 11px/1 var(--sans);border-radius:999px;padding:6px 10px;cursor:pointer}
-.gate button:hover{border-color:var(--tier)}
-.gate button:disabled{opacity:.55;cursor:default}
+.gate button{appearance:none;border:1px solid var(--tier);background:var(--tier);color:#062320;font:600 12px/1 var(--sans);border-radius:8px;padding:7px 12px;cursor:pointer;transition:transform .15s ease,opacity .15s ease}
+.gate button:hover{transform:translateY(-1px)}
+.gate button:active{transform:none}
+.gate button:disabled{opacity:.55;cursor:default;transform:none}
 
-.empty{display:none;flex-direction:column;align-items:center;gap:10px;margin:0 18px 24px;padding:54px 22px;text-align:center;color:var(--ink-3);font-size:13.5px;line-height:1.7;background:var(--surface);border:1px dashed var(--line-strong);border-radius:14px}
-.note{margin:0 18px 24px;font-size:11.5px;line-height:1.6;color:var(--ink-3)}
+.empty{display:none;flex-direction:column;align-items:center;gap:12px;margin:0 20px 24px;padding:56px 24px;text-align:center;color:var(--ink-3);font-size:13.5px;line-height:1.8}
+.note{margin:0 20px 24px;font-size:11.5px;line-height:1.6;color:var(--ink-3)}
 .note:empty{display:none}
 
 @media (max-width:700px){
-  header{padding:11px 14px 9px}
+  header{padding:12px 14px 10px}
   .brand .sub{display:none}
-  .file{max-width:42%}
+  .file{display:none}
+  .tierbar{grid-template-columns:repeat(2,minmax(0,1fr));padding:10px 14px 0}
   .toolbar{padding:9px 14px 0}
-  .hint{padding:7px 14px 8px}
+  .hint{padding:8px 14px 10px}
   .tabs{padding:0 14px 8px}
   .gate,.empty,.note{margin-left:14px;margin-right:14px}
 }
@@ -281,9 +226,11 @@ const FLOW_JS = `
   var UI = __UI__;
   var flow = null;
   var semantic = null;
+  var semanticUsage = null;
   var showExternal = true;
-  var tierMode = '2';
-  var activeTier = 'AST';
+  var showUnresolved = true;
+  var activeTier = 'L1';
+  var TIER_ORDER = ['L1', 'L2', 'L3', 'L4'];
   var components = [];
   var activeComponent = 0;
 
@@ -314,7 +261,9 @@ const FLOW_JS = `
     return line === end ? ('L' + line) : ('L' + line + '-L' + end);
   }
   function isHidden(node){
-    return !showExternal && (node.kind === 'external' || node.kind === 'unresolved');
+    if(node.kind === 'external'){ return !showExternal; }
+    if(node.kind === 'unresolved'){ return !showUnresolved; }
+    return false;
   }
   function keyOf(node){
     if(node.kind === 'external' || node.kind === 'unresolved'){
@@ -326,11 +275,11 @@ const FLOW_JS = `
     return !!(semantic && semantic.available);
   }
   function needsLlm(tier){
-    return tier === 'LLM' || tier === 'L1' || tier === 'L2';
+    return tier === 'L1' || tier === 'L2';
   }
   function semanticMap(tier){
     if(!semantic){ return null; }
-    if(tier === 'LLM' || tier === 'L1'){ return semantic.l1 || null; }
+    if(tier === 'L1'){ return semantic.l1 || null; }
     if(tier === 'L2'){ return semantic.l2 || null; }
     if(tier === 'L3'){ return semantic.l3 || null; }
     if(tier === 'L4'){ return semantic.l4 || null; }
@@ -346,10 +295,9 @@ const FLOW_JS = `
     if(node.kind === 'external'){ return UI.kindExternal; }
     if(node.kind === 'unresolved'){ return UI.kindUnresolved; }
     if(node.kind === 'module'){ return UI.moduleLabel; }
-    if(activeTier === 'AST'){ return UI.astNode; }
     var text = semanticText(node);
     if(text){ return text; }
-    return needsLlm(activeTier) ? UI.llmMissing : UI.astNode;
+    return needsLlm(activeTier) ? UI.llmMissing : '';
   }
   function kindLabel(kind){
     if(kind === 'module'){ return UI.kindEntry; }
@@ -371,13 +319,15 @@ const FLOW_JS = `
       stat(UI.statOrphans, s.orphans || 0);
   }
 
-  // 与阶梯面板一致的 token 标注；流程图 AST-only，当前固定为 0
+  // 绘制消耗固定为 0（AST-only）；L1/L2 语义消耗来自阶梯分析，单独一枚徽标
+  function usageChip(text, tip){
+    return '<span class="usage" title="' + attr(tip) + '">' + esc(text) + '</span>';
+  }
   function renderUsage(){
     var el = document.getElementById('usage');
     if(!el || !flow){ return; }
     var u = flow.usage || {prompt: 0, completion: 0, total: 0, estimated: false};
     var total = Number(u.total) || 0;
-    el.textContent = (u.estimated ? '≈' : '') + total.toLocaleString() + ' ' + UI.tokenUnit;
     var tip = [UI.tokenTip];
     if(total){
       tip.push(UI.tokenInput + ' ' + (Number(u.prompt) || 0).toLocaleString());
@@ -386,7 +336,16 @@ const FLOW_JS = `
     } else {
       tip.push(UI.tokenZero);
     }
-    el.title = tip.join('\\n');
+    var html = usageChip(UI.usageDraw + ' ' + (u.estimated ? '≈' : '') + total.toLocaleString() + ' ' + UI.tokenUnit, tip.join('\\n'));
+    if(semanticUsage){
+      var sTotal = Number(semanticUsage.total) || 0;
+      var sTip = [UI.usageSemanticTip];
+      sTip.push(UI.tokenInput + ' ' + (Number(semanticUsage.prompt) || 0).toLocaleString());
+      sTip.push(UI.tokenOutput + ' ' + (Number(semanticUsage.completion) || 0).toLocaleString());
+      if(semanticUsage.estimated){ sTip.push(UI.tokenEstimated); }
+      html += usageChip(UI.usageSemantic + ' ' + (semanticUsage.estimated ? '≈' : '') + sTotal.toLocaleString() + ' ' + UI.tokenUnit, sTip.join('\\n'));
+    }
+    el.innerHTML = html;
   }
 
   function buildComponents(){
@@ -648,24 +607,33 @@ const FLOW_JS = `
     box.innerHTML = html;
   }
 
-  function tierButton(tier, label){
+  function tierButton(tier){
+    var meta = (UI.tiers && UI.tiers[tier]) || {name: tier, desc: ''};
     var locked = needsLlm(tier) && !llmAvailable();
-    return '<button type="button" data-tier="' + tier + '" class="' + (activeTier === tier ? 'on' : '') + (locked ? ' locked' : '') + '"' +
-      (locked ? ' title="' + attr(UI.tierLocked) + '"' : '') + '>' + esc(label) + '</button>';
+    var idx = 0;
+    for(var j = 0; j < TIER_ORDER.length; j++){ if(TIER_ORDER[j] === tier){ idx = j; } }
+    var meter = '';
+    for(var k = 0; k < TIER_ORDER.length; k++){
+      meter += '<i' + (k <= idx ? ' class="on"' : '') + '></i>';
+    }
+    return '<button type="button" class="tier-tab' + (activeTier === tier ? ' active' : '') + (locked ? ' locked' : '') + '"' +
+      ' data-tier="' + tier + '" role="tab" aria-pressed="' + (activeTier === tier) + '"' +
+      (locked ? ' title="' + attr(UI.tierLocked) + '"' : '') + '>' +
+      '<span class="tier-key">' + tier + '</span>' +
+      '<span class="tier-name">' + esc(meta.name) + '</span>' +
+      '<span class="tier-desc">' + esc(meta.desc) + '</span>' +
+      '<span class="tier-meter" aria-hidden="true">' + meter + '</span></button>';
   }
 
   function renderTierbar(){
-    var mode = document.getElementById('mode-seg');
-    if(mode){
-      mode.innerHTML = '<button type="button" data-mode="2" class="' + (tierMode === '2' ? 'on' : '') + '">' + esc(UI.mode2) + '</button>' +
-        '<button type="button" data-mode="4" class="' + (tierMode === '4' ? 'on' : '') + '">' + esc(UI.mode4) + '</button>';
+    document.documentElement.setAttribute('data-tier', activeTier);
+    var bar = document.getElementById('tierbar');
+    if(!bar){ return; }
+    var html = '';
+    for(var i = 0; i < TIER_ORDER.length; i++){
+      html += tierButton(TIER_ORDER[i]);
     }
-    var tier = document.getElementById('tier-seg');
-    if(tier){
-      tier.innerHTML = tierMode === '2'
-        ? tierButton('AST', UI.tierAst) + tierButton('LLM', UI.tierLlm)
-        : tierButton('L1', UI.tierL1) + tierButton('L2', UI.tierL2) + tierButton('L3', UI.tierL3) + tierButton('L4', UI.tierL4);
-    }
+    bar.innerHTML = html;
   }
 
   function renderGate(){
@@ -716,14 +684,25 @@ const FLOW_JS = `
     if(!flow){ return; }
     var file = document.getElementById('file');
     if(file){ file.textContent = flow.file || ''; }
-    var label = document.getElementById('show-ext-label');
-    if(label){ label.textContent = UI.showExternal; }
-    var check = document.getElementById('show-ext');
-    if(check){ check.checked = showExternal; }
+    var extLabel = document.getElementById('show-external-label');
+    if(extLabel){ extLabel.textContent = UI.showExternal; }
+    var extCheck = document.getElementById('show-external');
+    if(extCheck){ extCheck.checked = showExternal; }
+    var unLabel = document.getElementById('show-unresolved-label');
+    if(unLabel){ unLabel.textContent = UI.showUnresolved; }
+    var unCheck = document.getElementById('show-unresolved');
+    if(unCheck){ unCheck.checked = showUnresolved; }
     var hint = document.getElementById('hint');
     if(hint){ hint.textContent = UI.hint; }
     var sub = document.getElementById('sub');
     if(sub){ sub.textContent = UI.sub; }
+    var vb = document.getElementById('viewbar');
+    if(vb){
+      var lb = vb.querySelector('button[data-view="ladder"]');
+      if(lb){ lb.textContent = UI.viewLadder; }
+      var fb = vb.querySelector('button[data-view="flow"]');
+      if(fb){ fb.textContent = UI.viewFlow; }
+    }
     document.documentElement.lang = UI.locale || 'zh-CN';
 
     renderStats();
@@ -746,17 +725,17 @@ const FLOW_JS = `
     renderGraph();
   }
 
+  document.getElementById('viewbar').addEventListener('click', function(ev){
+    var target = ev.target;
+    if(!target || !target.closest){ return; }
+    var btn = target.closest('button[data-view]');
+    if(!btn){ return; }
+    vscode.postMessage({type: 'switchView', view: btn.getAttribute('data-view')});
+  });
+
   document.getElementById('tierbar').addEventListener('click', function(ev){
     var target = ev.target;
     if(!target || !target.getAttribute){ return; }
-    var mode = target.getAttribute('data-mode');
-    if(mode){
-      tierMode = mode === '4' ? '4' : '2';
-      activeTier = tierMode === '2' ? 'AST' : 'L1';
-      renderTierbar();
-      renderGraph();
-      return;
-    }
     var tier = target.getAttribute('data-tier');
     if(tier){
       activeTier = tier;
@@ -787,7 +766,7 @@ const FLOW_JS = `
     if(call){
       ev.stopPropagation();
       vscode.postMessage({
-        type: 'jumpCall',
+        type: 'flowJumpCall',
         uri: flow && flow.fileUri,
         line: parseInt(call.getAttribute('data-call'), 10) || 1
       });
@@ -796,7 +775,7 @@ const FLOW_JS = `
     var card = ev.target.closest ? ev.target.closest('.gnode') : null;
     if(!card){ return; }
     vscode.postMessage({
-      type: 'jump',
+      type: 'flowJump',
       uri: card.getAttribute('data-uri'),
       line: parseInt(card.getAttribute('data-line'), 10) || 1,
       endLine: parseInt(card.getAttribute('data-end'), 10) || 1
@@ -811,8 +790,13 @@ const FLOW_JS = `
     card.click();
   });
 
-  document.getElementById('show-ext').addEventListener('change', function(ev){
+  document.getElementById('show-external').addEventListener('change', function(ev){
     showExternal = !!ev.target.checked;
+    render();
+  });
+
+  document.getElementById('show-unresolved').addEventListener('change', function(ev){
+    showUnresolved = !!ev.target.checked;
     render();
   });
 
@@ -822,6 +806,7 @@ const FLOW_JS = `
     if(msg.type === 'render'){
       flow = msg.flow;
       semantic = msg.semantic || null;
+      semanticUsage = msg.usage || null;
       components = buildComponents();
       activeComponent = 0;
       render();

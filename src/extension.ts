@@ -10,7 +10,7 @@ import type { ProjectionPayload } from './projector/projector';
 import type { SemanticUnit } from './model/types';
 import { HighlightManager } from './highlight/decorator';
 import { ExplainPanel } from './ui/panel';
-import { FlowPanel } from './ui/flowPanel';
+import type { PanelView } from './ui/panel';
 import type { FlowSemantic } from './ui/flowPanel';
 import { ProjectIndex } from './index/projectIndex';
 import type { SourceFileInfo } from './index/projectIndex';
@@ -23,15 +23,16 @@ import { buildCallFlow, calleeBaseName } from './flow/callFlow';
 import type { CallFlow, FlowResolver, FlowTarget } from './flow/callFlow';
 import { registerSelectionExplainer } from './selection/explainSelection';
 import { flowText, getLang, uiText } from './i18n';
-import type { FlowText, Lang, UiText } from './i18n';
+import type { Lang, UiText } from './i18n';
 import type { LanguageId } from './lang/languages';
 
 let panel: ExplainPanel | undefined;
-let flowPanel: FlowPanel | undefined;
 let highlight: HighlightManager | undefined;
-/** 最近一次阶梯面板内容：从调用流程跳回来时用于恢复并定位解释块 */
+/** 最近一次阶梯视图内容：切回阶梯视图时恢复，不触发模型调用 */
 let lastLadderView: { payload: ProjectionPayload; ui: UiText; docKey: string } | undefined;
-/** 流程图当前对应的文件；自动刷新时避免把别的文件的图覆盖掉 */
+/** 最近一次流程视图数据：切回流程视图时直接重渲染，避免重复构建 */
+let lastFlowView: { docKey: string; flow: CallFlow; semantic?: FlowSemantic; usage: TokenUsage | null } | undefined;
+/** 流程图当前对应的文件；语义升级与自动刷新时避免把别的文件的图覆盖掉 */
 let flowDocUri: string | undefined;
 /** 避免连续点击「生成并升级」叠加多个模型请求 */
 let flowUpgradePending = false;
@@ -68,8 +69,9 @@ let autoRefreshTimer: ReturnType<typeof setTimeout> | undefined;
 
 export function activate(context: vscode.ExtensionContext): void {
   panel = new ExplainPanel(context.extensionUri);
+  panel.setUi(uiText(getLang()));
+  panel.setFlowUi(flowText(getLang()));
   highlight = new HighlightManager();
-  context.subscriptions.push({ dispose: () => flowPanel?.dispose() });
 
   analysisCache.load(context.workspaceState.get(ANALYSIS_CACHE_KEY), modelFingerprint());
   saveAnalysisCache = (): void => {
@@ -178,6 +180,30 @@ export function activate(context: vscode.ExtensionContext): void {
         }
         break;
       }
+      case 'switchView': {
+        await switchPanelView(msg.view === 'flow' ? 'flow' : 'ladder');
+        break;
+      }
+      case 'flowJump': {
+        await openFlowTarget(
+          typeof msg.uri === 'string' ? msg.uri : undefined,
+          Number(msg.line) || 1,
+          Number(msg.endLine) || Number(msg.line) || 1,
+        );
+        break;
+      }
+      case 'flowJumpCall': {
+        await openFlowTarget(
+          typeof msg.uri === 'string' ? msg.uri : currentDocUri?.toString(),
+          Number(msg.line) || 1,
+          Number(msg.line) || 1,
+        );
+        break;
+      }
+      case 'upgrade': {
+        await upgradeFlowLlm();
+        break;
+      }
       default:
         break;
     }
@@ -219,7 +245,7 @@ export function activate(context: vscode.ExtensionContext): void {
         return;
       }
       panel?.setUi(uiText(getLang()));
-      flowPanel?.setUi(flowText(getLang()));
+      panel?.setFlowUi(flowText(getLang()));
       if (!panel?.visible) {
         return;
       }
@@ -251,7 +277,6 @@ export function deactivate(): void {
     autoRefreshTimer = undefined;
   }
   highlight?.dispose();
-  flowPanel?.dispose();
 }
 
 /** 叠加两次用量；没有增量时保留原值，避免把已有数字刷成 0 */
@@ -298,8 +323,8 @@ async function revealTargetEditor(): Promise<vscode.TextEditor | undefined> {
 
 /**
  * 手动「重新解析」时 force=true：跳过缓存，全部重新送给模型。
- * autoFlow=true 时，本次生成结束后自动构建并打开 AST 流程图（零 token，不再询问）。
- * autoFlow=false 时只在流程页已经打开且文件一致时更新，避免自动刷新弹新页。
+ * autoFlow=true 时，本次生成结束后后台构建 AST 流程图并缓存（零 token），但不切换当前视图。
+ * autoFlow=false 时只在面板处于流程视图时刷新流程图。
  */
 async function runExplain(target?: vscode.TextEditor, force = false, autoFlow = false): Promise<void> {
   const lang = getLang();
@@ -571,47 +596,73 @@ async function ensureProjectIndex(title: string): Promise<void> {
   );
 }
 
-/** 渲染阶梯面板，同时记住最近一次内容，供流程图跳回定位 */
+/** 渲染阶梯视图；正在看流程视图时只记缓存，不抢占视图 */
 function showLadder(payload: ProjectionPayload, ui: UiText, docKey: string): void {
   lastLadderView = { payload, ui, docKey };
   panel?.render(payload, ui);
 }
 
 /**
- * 阶梯生成后自动更新 AST 流程图：手动命令直接打开；
- * 自动刷新只在流程页已打开且文件一致时更新，避免突然弹新页。
+ * 阶梯生成后更新 AST 流程数据：手动生成时后台构建并缓存；
+ * 只有面板正处于流程视图时才刷新页面，绝不自动切换视图。
  */
 async function autoUpdateFlow(
   editor: vscode.TextEditor,
   payload: ProjectionPayload,
-  autoOpen: boolean,
+  autoBuild: boolean,
   languageId: LanguageId,
 ): Promise<void> {
   const docKey = editor.document.uri.toString();
-  if (!autoOpen && (!flowPanel?.visible || flowDocUri !== docKey)) {
+  const onFlowView = !!panel?.visible && panel.currentView === 'flow';
+  if (!autoBuild && !onFlowView) {
     return;
   }
   try {
     const flow = await buildFlowFor(editor, languageId);
+    const semantic = semanticFromPayload(payload);
+    const usage = sessionUsageDoc === docKey ? sessionUsage : null;
     flowDocUri = docKey;
-    ensureFlowPanel().render(flow, flowText(getLang()), semanticFromPayload(payload), autoOpen);
+    lastFlowView = { docKey, flow, semantic, usage };
+    if (onFlowView) {
+      panel?.renderFlow(flow, flowText(getLang()), semantic, usage, false);
+    }
   } catch {
     // 流程图失败不应影响已经展示的阶梯解释
   }
 }
 
-function ensureFlowPanel(): FlowPanel {
-  if (!flowPanel) {
-    const text: FlowText = flowText(getLang());
-    flowPanel = new FlowPanel(text);
-    flowPanel.setMessageHandler((msg) => {
-      void handleFlowMessage(msg);
-    });
+/** 顶部 Viewbar 切换：阶梯视图直接用缓存重渲染，流程视图缺失时就地构建 */
+async function switchPanelView(view: PanelView): Promise<void> {
+  if (!panel) {
+    return;
   }
-  return flowPanel;
+  panel.showView(view);
+  if (view === 'ladder') {
+    if (!lastLadderView) {
+      return;
+    }
+    panel.render(lastLadderView.payload, lastLadderView.ui);
+    panel.setUsage(sessionUsageDoc === lastLadderView.docKey ? sessionUsage : null);
+    if (currentDocUri?.toString() === lastLadderView.docKey) {
+      const line = vscode.window.activeTextEditor?.selection.active.line ?? 0;
+      panel.focusBlocks(unitsCoveringLine(currentUnits, line + 1));
+    }
+    return;
+  }
+  const docKey = currentDocUri?.toString();
+  if (lastFlowView && lastFlowView.docKey === docKey) {
+    panel.renderFlow(lastFlowView.flow, flowText(getLang()), lastFlowView.semantic, lastFlowView.usage, true);
+    return;
+  }
+  const editor = visibleTargetEditor() ?? vscode.window.activeTextEditor;
+  if (!editor) {
+    vscode.window.showInformationMessage(uiText(getLang()).msgNoEditor);
+    return;
+  }
+  await openFlowFor(editor);
 }
 
-/** 为指定编辑器构建并展示调用流程图 */
+/** 为指定编辑器构建并展示调用流程图（会切到流程视图） */
 async function openFlowFor(editor: vscode.TextEditor, semantic?: FlowSemantic): Promise<void> {
   const ui = uiText(getLang());
   const languageId = fromVscodeLanguageId(editor.document.languageId);
@@ -627,8 +678,10 @@ async function openFlowFor(editor: vscode.TextEditor, semantic?: FlowSemantic): 
     );
     const sem = semantic
       ?? (lastLadderView?.docKey === docKey ? semanticFromPayload(lastLadderView.payload) : undefined);
+    const usage = sessionUsageDoc === docKey ? sessionUsage : null;
     flowDocUri = docKey;
-    ensureFlowPanel().render(flow, flowText(getLang()), sem);
+    lastFlowView = { docKey, flow, semantic: sem, usage };
+    panel?.renderFlow(flow, flowText(getLang()), sem, usage, true);
   } catch (err) {
     vscode.window.showErrorMessage(`${ui.errPrefix}${err instanceof Error ? err.message : String(err)}`);
   }
@@ -746,36 +799,9 @@ function flowResolverFor(self: SourceFileInfo | undefined): FlowResolver {
   };
 }
 
-async function handleFlowMessage(msg: any): Promise<void> {
-  if (!msg || typeof msg !== 'object') {
-    return;
-  }
-  switch (msg.type) {
-    case 'jump':
-      await openFlowTarget(
-        typeof msg.uri === 'string' ? msg.uri : undefined,
-        Number(msg.line) || 1,
-        Number(msg.endLine) || Number(msg.line) || 1,
-      );
-      break;
-    case 'jumpCall':
-      await openFlowTarget(
-        typeof msg.uri === 'string' ? msg.uri : currentDocUri?.toString(),
-        Number(msg.line) || 1,
-        Number(msg.line) || 1,
-      );
-      break;
-    case 'upgrade':
-      await upgradeFlowLlm();
-      break;
-    default:
-      break;
-  }
-}
-
 /**
  * 流程图 LLM 语义升级：先确认模型可用，再询问是否消耗 token，
- * 确认后复用现有四档分析；流程页已打开时会自动收到新的 L1/L2。
+ * 确认后复用现有四档分析；流程视图会收到新的 L1/L2，但不会切换视图。
  */
 async function upgradeFlowLlm(): Promise<void> {
   if (flowUpgradePending) {
@@ -836,7 +862,7 @@ async function hasUsableModel(): Promise<boolean> {
 
 /**
  * 流程图节点跳转：打开源代码定义并把光标放到对应行。
- * 流程图与阶梯面板解耦，这里不会切换/定位阶梯面板。
+ * 流程视图只关联源代码，不切换、不定位阶梯视图。
  */
 async function openFlowTarget(
   uriStr: string | undefined,

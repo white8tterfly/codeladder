@@ -230,16 +230,16 @@
 
 ### PRJ-07 调用流程图
 
-**需求**：从入口按调用关系展开当前文件，用方块 + 箭头的流程图呈现；节点只跳源代码定义，不与阶梯面板联动，游离函数/流程单独绘制，跨文件调用解析为可点击终点。AST 图默认开启；LLM 语义升级必须由用户确认。
+**需求**：从入口按调用关系展开当前文件，用方块 + 箭头的流程图呈现；流程与四档解释共用同一个 Webview 页面，通过顶部「四档解释 / 调用流程」切换，同一时刻只显示一个视图。节点只跳源代码定义，不与阶梯解释联动，游离函数/流程单独绘制，跨文件调用解析为可点击终点。AST 图默认开启；LLM 语义升级必须由用户确认。
 
-**验收标准**：见 [Call Flow 模块 Spec](../call-flow/spec.md) 的 `CF-01`～`CF-15`。工程级只约束：
+**验收标准**：见 [Call Flow 模块 Spec](../call-flow/spec.md) 的 `CF-01`～`CF-16`。工程级只约束：
 
-- 流程图结构完全来自 AST，不调用模型；AST 图不消耗 token，因此默认生成并自动打开。
+- 流程图结构完全来自 AST，不调用模型；AST 图不消耗 token，因此在生成四档解释后默认构建并缓存，但不抢占当前视图。
 - 流程图必须是方块 + 箭头：跨层调用向下、同层调用水平、回边虚线；多入口用内部页签切换。
-- 支持 2 档（AST / LLM）与 4 档（L1–L4）；LLM/L1/L2 需要语义数据，缺失时必须询问后才能调用模型。
-- 流程图必须像阶梯面板一样展示 token 用量；当前固定为 `0 tokens` 并注明"未调用模型（AST 确定性生成）"，不得复用阶梯的 token 数字。
+- 流程视图固定使用 L1–L4 四档语义标签（默认 L1），不提供 2 档 / 4 档模式切换；L1/L2 需要语义数据，缺失时必须询问后才能调用模型。
+- 流程图必须展示 token 用量：绘制固定 `0 tokens` 并注明"未调用模型（AST 确定性生成）"；L1/L2 语义生成消耗单独标注，与绘制数字分开，不得混为一枚徽标。
 - 不因流程图构建失败影响已展示的阶梯解释。
-- 流程图与阶梯面板独立工作，都只关联源代码；两者通过明确消息协议与扩展通信，不共享可变内存状态，也不互相定位。
+- 两个视图都只关联源代码：流程节点与阶梯解释块均不得触发对方视图的跳转或定位；视图切换仅由顶部 Viewbar 触发，且切换不算导航。
 
 ### PRJ-08 国际化、主题与可访问性
 
@@ -319,8 +319,8 @@ VS Code / Trae / Qoder
 | 工程索引 | `src/index/projectIndex.ts` | 扫描、符号、import、反向引用、模块解析 | 依赖解析器；不依赖 LLM |
 | 项目上下文 | `src/context/contextBuilder.ts` | 生成 `FileContext`（事实 + 给模型的上下文） | 依赖索引；不生成业务结论 |
 | 语义层 | `src/llm/client.ts`、`analysisCache.ts` | 模型调用、批量、预算、去重、缓存 | 唯一允许发起模型网络的模块 |
-| 主面板 | `src/ui/panel.ts` | 四档 Webview、主题、联动、消息 | 只通过消息与扩展通信 |
-| 流程图 | `src/flow/callFlow.ts`、`src/ui/flowPanel.ts` | 调用提取、调用树、独立面板 | 纯 AST + 索引；不调用模型 |
+| 主面板 | `src/ui/panel.ts` | 唯一 Webview 宿主：四档/流程双视图、主题、联动、消息 | 只通过消息与扩展通信 |
+| 流程图 | `src/flow/callFlow.ts`、`src/ui/flowPanel.ts` | 调用提取、调用树、流程视图模板 | 纯 AST + 索引；不调用模型 |
 | 选区解释 | `src/selection/*`、`src/ui/selectionPanel.ts` | 事实采集、LSP 优先、兜底、面板 | 依赖索引与 LLM |
 | 高亮 | `src/highlight/decorator.ts` | 悬停高亮与 pin 高亮、主题色 | 依赖 VS Code 编辑器 API |
 | 语言注册 | `src/lang/languages.ts` | 扩展名、语言 ID、glob、入口判断 | 无 UI 依赖 |
@@ -419,7 +419,7 @@ VS Code / Trae / Qoder
 | 最近一次面板视图 | workspaceState | 文件内容变化、结构版本变化、手动重新解析 |
 | 语义分析缓存 | workspaceState + 内存 LRU（最多 12 个文件） | 模型配置变化、缓存结构版本变化（当前 `STORAGE_VERSION = 2`）、LRU 淘汰 |
 | 工程索引 | 仅内存 | 窗口重载 |
-| 流程图 | 仅内存 | 面板关闭/重载（当前不持久化） |
+| 流程图 | 仅内存 | 面板关闭/重载（流程视图按需重建） |
 
 ---
 
@@ -432,7 +432,7 @@ VS Code / Trae / Qoder
 | `codeReadable.explain` | CodeLadder: Generate Four Tiers | 解析活动文件并打开四档面板 |
 | `codeReadable.refresh` | CodeLadder: Regenerate | 重新生成当前文件，复用未变化分组 |
 | `codeReadable.explainSelection` | CodeLadder: Explain Selection | 解释选区/光标所在标识符 |
-| `codeReadable.showFlow` | CodeLadder: Show Call Flow | 为活动文件打开独立调用流程图 |
+| `codeReadable.showFlow` | CodeLadder: Show Call Flow | 为活动文件生成调用流程图并切到「调用流程」视图 |
 | `codeReadable.rebuildIndex` | CodeLadder: Rebuild Project Index | 强制重建工程索引 |
 
 快捷键：`Ctrl+Alt+E` / `Cmd+Alt+E` → 解释选区。
@@ -463,13 +463,13 @@ VS Code / Trae / Qoder
 
 ### 8.4 Webview 消息协议
 
-**四档面板 → 扩展**：`ready`、`focus`、`unfocus`、`jump`、`openSettings`、`retry`、`reparse`。
+**四档面板 → 扩展**：`ready`、`focus`、`unfocus`、`jump`、`openSettings`、`retry`、`reparse`、`switchView`。
 
 **扩展 → 四档面板**：`render`、`ui`、`usage`、`busy`、`focusBlocks`。
 
-**流程图 → 扩展**：`ready`、`jump`、`jumpCall`。
+**流程视图 → 扩展**：`ready`、`flowJump`、`flowJumpCall`、`upgrade`、`switchView`。两个视图共用同一个 Webview 与消息处理器，流程消息使用 `flow` 前缀区分。
 
-**扩展 → 流程图**：`render`、`ui`。
+**扩展 → 流程视图**：`render`、`ui`。
 
 **选区面板 → 扩展**：`ready`、`open`、`retry`、`openSettings`。
 
@@ -556,7 +556,7 @@ VS Code / Trae / Qoder
 - [x] 内容寻址缓存、增量分析、摘要指纹、输入预算、去重。
 - [x] 面板重载恢复与自动刷新。
 - [x] 选中代码解释（LSP 优先、AST/索引兜底）。
-- [x] 调用流程图（AST-only、方块 + 箭头、游离流程、跨文件终点、仅关联源代码）。
+- [x] 调用流程图（AST-only、方块 + 箭头、游离流程、跨文件终点、仅关联源代码、同页双视图切换）。
 - [x] 中英文与主题适配。
 - [ ] 在 VS Code 扩展宿主中完成人工 UI 验收（见各模块 Spec 清单）。
 

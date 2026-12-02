@@ -1,10 +1,16 @@
-// 解释面板（Webview）：四档切换 + 保真度标识 + 行号徽章 + 双向联动。
+// 解释面板（Webview）：四档解释与调用流程双视图，顶部切换；
+// 两个视图都只跳源代码，互不驱动，切换视图本身不算导航。
 
 import * as vscode from 'vscode';
 import type { ProjectionPayload } from '../projector/projector';
 import type { TokenUsage } from '../llm/client';
-import { uiText } from '../i18n';
-import type { UiText } from '../i18n';
+import type { CallFlow } from '../flow/callFlow';
+import { flowPanelHtml } from './flowPanel';
+import type { FlowSemantic } from './flowPanel';
+import { flowText, uiText } from '../i18n';
+import type { FlowText, UiText } from '../i18n';
+
+export type PanelView = 'ladder' | 'flow';
 
 export class ExplainPanel {
   public static readonly viewType = 'codeReadable.explain';
@@ -12,6 +18,10 @@ export class ExplainPanel {
   private panel: vscode.WebviewPanel | undefined;
   private handler: ((msg: any) => void) | undefined;
   private ui: UiText = uiText('zh');
+  private flowUi: FlowText = flowText('zh');
+  /** 当前激活的视图；loadedView 是 webview.html 实际加载的视图 */
+  private view: PanelView = 'ladder';
+  private loadedView: PanelView | undefined;
   /** Webview 脚本就绪前先排队，避免重载还原时首条 render 消息被丢弃 */
   private ready = false;
   private pending: unknown[] = [];
@@ -25,10 +35,22 @@ export class ExplainPanel {
   /** 语言切换：已打开的面板热更新文案 */
   public setUi(ui: UiText): void {
     this.ui = ui;
-    if (this.panel) {
-      this.panel.title = ui.windowTitle;
-      this.post({ type: 'ui', ui });
+    this.applyUiText();
+  }
+
+  public setFlowUi(flowUi: FlowText): void {
+    this.flowUi = flowUi;
+    this.applyUiText();
+  }
+
+  /** 只向当前视图推送对应语言的文案 */
+  private applyUiText(): void {
+    if (!this.panel) {
+      return;
     }
+    const flow = this.view === 'flow';
+    this.panel.title = flow ? this.flowUi.windowTitle : this.ui.windowTitle;
+    this.post({ type: 'ui', ui: flow ? this.flowUi : this.ui });
   }
 
   public show(): void {
@@ -38,7 +60,7 @@ export class ExplainPanel {
     }
     this.attach(vscode.window.createWebviewPanel(
       ExplainPanel.viewType,
-      this.ui.windowTitle,
+      this.view === 'flow' ? this.flowUi.windowTitle : this.ui.windowTitle,
       vscode.ViewColumn.Beside,
       {
         enableScripts: true,
@@ -48,11 +70,29 @@ export class ExplainPanel {
     ));
   }
 
+  /** 切换视图：必要时替换 webview.html，内容由扩展随后重新灌入 */
+  public showView(view: PanelView): void {
+    this.view = view;
+    if (!this.panel) {
+      this.show();
+      return;
+    }
+    if (this.loadedView !== view) {
+      this.reload();
+    }
+    this.panel.reveal(vscode.ViewColumn.Beside);
+  }
+
+  public get currentView(): PanelView {
+    return this.view;
+  }
+
   /** 窗口重载后接管 VS Code 恢复出来的面板，内容由扩展重新灌入 */
   public adopt(webviewPanel: vscode.WebviewPanel): void {
     const prev = this.panel;
     this.panel = undefined;
     prev?.dispose();
+    this.view = 'ladder';
     this.attach(webviewPanel);
   }
 
@@ -60,7 +100,8 @@ export class ExplainPanel {
     this.panel = webviewPanel;
     this.ready = false;
     this.pending = [];
-    webviewPanel.title = this.ui.windowTitle;
+    this.loadedView = this.view;
+    webviewPanel.title = this.view === 'flow' ? this.flowUi.windowTitle : this.ui.windowTitle;
     webviewPanel.webview.html = this.getHtml();
     webviewPanel.webview.onDidReceiveMessage((msg) => {
       if (msg && msg.type === 'ready') {
@@ -77,6 +118,7 @@ export class ExplainPanel {
         this.panel = undefined;
         this.ready = false;
         this.pending = [];
+        this.loadedView = undefined;
       }
     }, null, []);
   }
@@ -92,28 +134,62 @@ export class ExplainPanel {
     void this.panel.webview.postMessage(msg);
   }
 
-  /** 渲染投影结果 */
+  /** 渲染投影结果；用户正在看流程视图时不抢占视图 */
   public render(payload: ProjectionPayload, ui?: UiText): void {
     if (ui) {
       this.setUi(ui);
     }
-    this.show();
+    if (!this.panel) {
+      this.view = 'ladder';
+      this.show();
+    }
+    if (this.view !== 'ladder') {
+      return;
+    }
     this.post({ type: 'render', payload });
+  }
+
+  /** 渲染调用流程视图；reveal=false 只刷新已打开的流程视图 */
+  public renderFlow(
+    flow: CallFlow,
+    flowUi: FlowText | undefined,
+    semantic: FlowSemantic | undefined,
+    usage: TokenUsage | null,
+    reveal = true,
+  ): void {
+    if (flowUi) {
+      this.setFlowUi(flowUi);
+    }
+    if (reveal) {
+      this.showView('flow');
+    } else if (!this.panel) {
+      return;
+    }
+    if (this.view !== 'flow') {
+      return;
+    }
+    this.post({ type: 'render', flow, semantic, usage });
   }
 
   /** 高亮指定语义单元（代码行光标移动时） */
   public focusBlocks(indexes: number[]): void {
-    this.post({ type: 'focusBlocks', indexes });
+    if (this.view === 'ladder') {
+      this.post({ type: 'focusBlocks', indexes });
+    }
   }
 
   /** 更新本次分析的 token 用量；传 null 隐藏 */
   public setUsage(usage: TokenUsage | null): void {
-    this.post({ type: 'usage', usage });
+    if (this.view === 'ladder') {
+      this.post({ type: 'usage', usage });
+    }
   }
 
   /** 手动重新解析进行中：按钮禁用并转圈 */
   public setBusy(on: boolean): void {
-    this.post({ type: 'busy', on });
+    if (this.view === 'ladder') {
+      this.post({ type: 'busy', on });
+    }
   }
 
   public get visible(): boolean {
@@ -121,16 +197,33 @@ export class ExplainPanel {
   }
 
   private getHtml(): string {
-    const css = CSS;
-    const js = JS.replace('__UI__', JSON.stringify(this.ui));
-    return `<!DOCTYPE html>
-<html lang="${this.ui.locale}" data-theme="light" data-tier="L1">
+    return this.view === 'flow' ? flowPanelHtml(this.flowUi) : ladderPanelHtml(this.ui);
+  }
+
+  /** 切换视图时整体替换文档；旧的排队消息全部作废，由扩展重发 */
+  private reload(): void {
+    if (!this.panel) {
+      return;
+    }
+    this.ready = false;
+    this.pending = [];
+    this.loadedView = this.view;
+    this.panel.title = this.view === 'flow' ? this.flowUi.windowTitle : this.ui.windowTitle;
+    this.panel.webview.html = this.getHtml();
+  }
+}
+
+/** 阶梯视图的完整 HTML 文档 */
+function ladderPanelHtml(ui: UiText): string {
+  const js = JS.replace('__UI__', JSON.stringify(ui));
+  return `<!DOCTYPE html>
+<html lang="${ui.locale}" data-theme="light" data-tier="L1">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';">
 <title>CodeLadder</title>
-<style>${css}</style>
+<style>${CSS}</style>
 </head>
 <body>
 <header>
@@ -142,28 +235,31 @@ export class ExplainPanel {
     </svg>
     <div class="brand-text">
       <h1>CodeLadder</h1>
-      <p class="sub" id="sub">${this.ui.sub}</p>
+      <p class="sub" id="sub">${ui.sub}</p>
     </div>
   </div>
   <div class="legend">
-    <span class="item"><span class="dot ok"></span><span id="legend-ok">${this.ui.legendOk}</span></span>
-    <span class="item"><span class="dot ai"></span><span id="legend-ai">${this.ui.legendAi}</span></span>
+    <span class="item"><span class="dot ok"></span><span id="legend-ok">${ui.legendOk}</span></span>
+    <span class="item"><span class="dot ai"></span><span id="legend-ai">${ui.legendAi}</span></span>
   </div>
   <span class="usage" id="usage" style="display:none"></span>
-  <button class="reparse" id="reparse" type="button" title="${this.ui.btnReparseTip}">
-    <span class="reparse-icon" aria-hidden="true">↻</span><span class="reparse-label" id="reparse-label">${this.ui.btnReparse}</span>
+  <button class="reparse" id="reparse" type="button" title="${ui.btnReparseTip}">
+    <span class="reparse-icon" aria-hidden="true">↻</span><span class="reparse-label" id="reparse-label">${ui.btnReparse}</span>
   </button>
 </header>
+<nav class="viewbar" id="viewbar" role="tablist">
+  <button type="button" data-view="ladder" class="on" role="tab" aria-selected="true">${ui.viewLadder}</button>
+  <button type="button" data-view="flow" role="tab" aria-selected="false">${ui.viewFlow}</button>
+</nav>
 <section class="ctx" id="ctx" style="display:none"></section>
 <div class="tierbar" id="tierbar" role="tablist"></div>
-<div class="hint" id="hint">${this.ui.hint}</div>
+<div class="hint" id="hint">${ui.hint}</div>
 <main>
   <div class="blocks" id="blocks"></div>
 </main>
 <script>${js}</script>
 </body>
 </html>`;
-  }
 }
 
 const CSS = `
@@ -229,6 +325,13 @@ header{position:relative;z-index:1;flex:0 0 auto;display:flex;align-items:center
 .dot.ai{background:var(--ai);box-shadow:0 0 0 3px var(--ai-bg)}
 .usage{display:inline-flex;align-items:center;flex:0 0 auto;white-space:nowrap;font:600 11px var(--mono);font-variant-numeric:tabular-nums;color:var(--tier-ink);background:var(--tier-soft);border:1px solid var(--tier-line);border-radius:999px;padding:3px 9px}
 .reparse{display:inline-flex;align-items:center;gap:5px;flex:0 0 auto;white-space:nowrap;font:600 12px/1 var(--sans);color:var(--ink);background:var(--surface);border:1px solid var(--line-strong);border-radius:999px;padding:5px 10px;cursor:pointer;transition:background .15s ease,border-color .15s ease,transform .15s ease}
+
+/* ---- 视图切换条：与调用流程视图同款 ---- */
+.viewbar{position:relative;z-index:1;flex:0 0 auto;display:flex;gap:2px;padding:6px 20px 0;border-bottom:1px solid var(--line)}
+.viewbar button{appearance:none;border:0;background:transparent;font:600 13px var(--sans);color:var(--ink-3);padding:7px 12px 10px;cursor:pointer;border-radius:8px 8px 0 0;position:relative;transition:color .15s ease,background .15s ease}
+.viewbar button:hover{color:var(--ink-2);background:var(--surface-2)}
+.viewbar button.on{color:var(--tier-ink)}
+.viewbar button.on::after{content:'';position:absolute;left:10px;right:10px;bottom:-1px;height:2px;border-radius:2px;background:var(--tier)}
 .reparse:hover{background:var(--surface-2);transform:translateY(-1px)}
 .reparse:active{transform:none}
 .reparse:disabled{opacity:.55;cursor:progress;transform:none}
@@ -671,6 +774,17 @@ const JS = `
     vscode.postMessage({ type:'unfocus' });
   });
 
+  var viewbar = document.getElementById('viewbar');
+  if(viewbar){
+    viewbar.addEventListener('click', function(ev){
+      var target = ev.target;
+      if(!target || !target.closest) return;
+      var btn = target.closest('button[data-view]');
+      if(!btn) return;
+      vscode.postMessage({ type: 'switchView', view: btn.getAttribute('data-view') });
+    });
+  }
+
   var reparseBtn = document.getElementById('reparse');
   if(reparseBtn){
     reparseBtn.addEventListener('click', function(){
@@ -733,6 +847,11 @@ const JS = `
   function applyUi(ui){
     UI = ui;
     document.documentElement.lang = ui.locale;
+    var vb = document.getElementById('viewbar');
+    if(vb){
+      var lb = vb.querySelector('button[data-view="ladder"]'); if(lb) lb.textContent = ui.viewLadder;
+      var fb = vb.querySelector('button[data-view="flow"]'); if(fb) fb.textContent = ui.viewFlow;
+    }
     var sub = document.getElementById('sub'); if(sub) sub.textContent = ui.sub;
     var ok = document.getElementById('legend-ok'); if(ok) ok.textContent = ui.legendOk;
     var ai = document.getElementById('legend-ai'); if(ai) ai.textContent = ui.legendAi;

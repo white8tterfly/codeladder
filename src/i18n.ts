@@ -22,6 +22,9 @@ export interface UiText {
   locale: string;
   windowTitle: string;
   sub: string;
+  /** 顶部视图切换条 */
+  viewLadder: string;
+  viewFlow: string;
   legendOk: string;
   legendAi: string;
   hint: string;
@@ -86,6 +89,9 @@ export interface FlowText {
   locale: string;
   windowTitle: string;
   sub: string;
+  /** 顶部视图切换条 */
+  viewLadder: string;
+  viewFlow: string;
   entryTitle: string;
   entryEmpty: string;
   orphanTitle: string;
@@ -103,6 +109,7 @@ export interface FlowText {
   statExternal: string;
   statOrphans: string;
   showExternal: string;
+  showUnresolved: string;
   hint: string;
   empty: string;
   truncatedNote: string;
@@ -112,16 +119,11 @@ export interface FlowText {
   tokenOutput: string;
   tokenEstimated: string;
   tokenZero: string;
-  mode2: string;
-  mode4: string;
-  tierAst: string;
-  tierLlm: string;
-  tierL1: string;
-  tierL2: string;
-  tierL3: string;
-  tierL4: string;
+  tiers: Record<'L1' | 'L2' | 'L3' | 'L4', { name: string; desc: string }>;
+  usageDraw: string;
+  usageSemantic: string;
+  usageSemanticTip: string;
   moduleLabel: string;
-  astNode: string;
   llmMissing: string;
   tierLocked: string;
   llmGate: string;
@@ -186,6 +188,8 @@ const ZH: UiText = {
   locale: 'zh-CN',
   windowTitle: 'CodeLadder · 四档代码学习',
   sub: '四档投影 L1–L4 · 逐级从白话读懂代码',
+  viewLadder: '四档解释',
+  viewFlow: '调用流程',
   legendOk: '✓ 确定性（AST 推导）',
   legendAi: '⚠ AI 归纳（需模型）',
   hint: 'L1→L4 颜色由浅到深（越深越接近真实代码） · 点击解释块跳转并高亮整块 · 点行号徽章定位单行',
@@ -250,6 +254,8 @@ const EN: UiText = {
   locale: 'en',
   windowTitle: 'CodeLadder · Four-tier code reading',
   sub: 'Four tiers L1–L4 · climb from plain language to code',
+  viewLadder: 'Ladder',
+  viewFlow: 'Call flow',
   legendOk: '✓ Deterministic (from AST)',
   legendAi: '⚠ AI-written (needs a model)',
   hint: 'L1→L4 colors get darker as you approach real code · Click a block to jump and highlight it · Click a line badge to jump to that line',
@@ -431,7 +437,9 @@ export function selectionText(lang: Lang): SelectionText {
 const FLOW_ZH: FlowText = {
   locale: 'zh-CN',
   windowTitle: 'CodeLadder · 调用流程',
-  sub: '从入口按调用顺序展开 · 点击节点跳转定义并定位阶梯解释',
+  sub: '从入口按调用顺序展开 · 点击节点跳转定义，不切换视图',
+  viewLadder: '四档解释',
+  viewFlow: '调用流程',
   entryTitle: '入口流程',
   entryEmpty: '没有识别到入口调用（既没有模块级调用，也没有 main 函数）。',
   orphanTitle: '游离函数 / 游离流程',
@@ -448,7 +456,8 @@ const FLOW_ZH: FlowText = {
   statCalls: '{n} 个调用点',
   statExternal: '{n} 个外部 / 未解析',
   statOrphans: '{n} 个游离函数',
-  showExternal: '包含外部 / 未解析调用',
+  showExternal: '包含外部调用',
+  showUnresolved: '包含未解析调用',
   hint: '点击节点跳到源代码定义；点「调用处」跳到调用行。流程图由 AST 确定性生成，不调用模型。',
   empty: '这个文件里没有可绘制的函数调用。',
   truncatedNote: '调用关系过多，流程图只展开了前 {n} 个节点。',
@@ -458,19 +467,19 @@ const FLOW_ZH: FlowText = {
   tokenOutput: '输出',
   tokenEstimated: '按字符估算',
   tokenZero: '未调用模型（AST 确定性生成）',
-  mode2: '2 档',
-  mode4: '4 档',
-  tierAst: 'AST',
-  tierLlm: 'LLM',
-  tierL1: 'L1',
-  tierL2: 'L2',
-  tierL3: 'L3',
-  tierL4: 'L4',
+  tiers: {
+    L1: { name: '意图', desc: '纯白话 · 零术语' },
+    L2: { name: '步骤', desc: '业务词汇 · 分步' },
+    L3: { name: '逻辑', desc: '结构化 · 控制流' },
+    L4: { name: '代码', desc: '真实实现' },
+  },
+  usageDraw: '绘制',
+  usageSemantic: 'L1/L2 语义',
+  usageSemanticTip: 'L1/L2 语义生成消耗（复用阶梯分析）',
   moduleLabel: '模块级代码',
-  astNode: 'AST 结构',
   llmMissing: 'LLM 语义未生成',
   tierLocked: '需要 LLM 语义',
-  llmGate: 'LLM 档需要当前文件的 L1/L2 语义；生成四档解释后会显示在这里。',
+  llmGate: 'L1 / L2 档需要当前文件的语义数据；生成四档解释后会显示在这里。',
   llmUpgrade: '生成并升级',
   llmUpgrading: '正在生成…',
   edgeCalls: '调用 ×{n}',
@@ -479,7 +488,9 @@ const FLOW_ZH: FlowText = {
 const FLOW_EN: FlowText = {
   locale: 'en',
   windowTitle: 'CodeLadder · Call flow',
-  sub: 'Expanded from the entry by call order · Click a node to jump to its definition and ladder block',
+  sub: 'Expanded from the entry by call order · Click a node to open its definition; the view stays put',
+  viewLadder: 'Ladder',
+  viewFlow: 'Call flow',
   entryTitle: 'Entry flows',
   entryEmpty: 'No entry call found (no module-level calls and no main function).',
   orphanTitle: 'Orphan functions / flows',
@@ -496,7 +507,8 @@ const FLOW_EN: FlowText = {
   statCalls: '{n} call sites',
   statExternal: '{n} external / unresolved',
   statOrphans: '{n} orphan functions',
-  showExternal: 'Include external / unresolved calls',
+  showExternal: 'Include external calls',
+  showUnresolved: 'Include unresolved calls',
   hint: 'Click a node to jump to its source definition; click "call at" to jump to the call line. The flow is derived deterministically from the AST and does not call a model.',
   empty: 'No function calls to draw in this file.',
   truncatedNote: 'Too many calls; the flow stops after {n} nodes.',
@@ -506,19 +518,19 @@ const FLOW_EN: FlowText = {
   tokenOutput: 'Output',
   tokenEstimated: 'estimated from characters',
   tokenZero: 'No model call (deterministic AST)',
-  mode2: '2 tiers',
-  mode4: '4 tiers',
-  tierAst: 'AST',
-  tierLlm: 'LLM',
-  tierL1: 'L1',
-  tierL2: 'L2',
-  tierL3: 'L3',
-  tierL4: 'L4',
+  tiers: {
+    L1: { name: 'Intent', desc: 'Plain words · no jargon' },
+    L2: { name: 'Steps', desc: 'Business terms · step by step' },
+    L3: { name: 'Logic', desc: 'Structure · control flow' },
+    L4: { name: 'Code', desc: 'Actual implementation' },
+  },
+  usageDraw: 'Draw',
+  usageSemantic: 'L1/L2 semantics',
+  usageSemanticTip: 'L1 / L2 semantic generation usage (reuses the ladder analysis)',
   moduleLabel: 'Module code',
-  astNode: 'AST structure',
   llmMissing: 'LLM semantics not generated',
   tierLocked: 'Needs LLM semantics',
-  llmGate: 'The LLM view needs L1/L2 semantics for this file. They appear here after the four tiers are generated.',
+  llmGate: 'The L1 / L2 view needs semantic data for this file. It appears here after the four tiers are generated.',
   llmUpgrade: 'Generate and upgrade',
   llmUpgrading: 'Generating…',
   edgeCalls: '{n} calls',
