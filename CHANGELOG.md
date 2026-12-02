@@ -2,7 +2,7 @@
 
 All notable changes to CodeLadder are documented in this file.
 
-## [Unreleased]
+## [0.1.13] - 2026-12-02
 
 ### Added
 
@@ -11,7 +11,7 @@ All notable changes to CodeLadder are documented in this file.
 
 ### Changed
 
-- The repository now follows spec-driven development. Specs live under `specs/`; the call flow spec is at `specs/call-flow/spec.md`.
+- The repository now follows spec-driven development. Specs live under `specs/`, with a project-wide L0 spec at `specs/project/spec.md` and module specs such as `specs/call-flow/spec.md`.
 
 ## [0.1.12] - 2026-11-30
 
