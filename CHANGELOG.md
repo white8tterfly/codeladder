@@ -2,21 +2,19 @@
 
 All notable changes to CodeLadder are documented in this file.
 
-## [0.1.14] - 2026-12-02
+## [1.0.0] - 2026-12-02
 
-### Changed
-
-- **Call flow is now on by default**: after a four-tier explanation finishes, the AST call flow opens automatically in its own panel. It consumes 0 tokens, so it no longer asks whether to draw it; auto-refresh only updates an already-open flow panel.
-- **Real flow chart**: the indented call stack is replaced by a box-and-arrow layered chart. Calls into the next layer go down, same-layer calls go left to right, and back/recursive edges are dashed. Multiple entries and orphan flows use tabs inside the panel.
-- **2-tier / 4-tier views**: switch between `AST` / `LLM` and `L1` / `L2` / `L3` / `L4`. AST, L3 and L4 always work; LLM/L1/L2 reuse the current file's semantic analysis, and if it is missing, CodeLadder asks before calling a model.
-- The flow panel shows a token badge; AST generation is always `0 tokens · no model call`.
-
-## [0.1.13] - 2026-12-02
+First major release, based on 0.1.12. The 0.1.13 and 0.1.14 builds were internal debug builds and are superseded by this release.
 
 ### Added
 
-- **Call flow**: an opt-in, standalone panel that expands the active file from its detected entries (module-level calls and `main`) along the call stack. Every call site is drawn; cross-file calls resolve to their definition as clickable terminal nodes; unreachable functions are grouped as orphan flows. Clicking a node opens its definition and focuses that function's ladder block (L1, falling back to L3); the `call at` badge jumps to the call line. Recursion and oversized graphs are marked instead of expanded forever.
-- `CodeLadder: Show Call Flow` (`codeReadable.showFlow`), plus a prompt after a successful four-tier run asking whether to draw the flow. The feature stays off unless the user accepts, and auto-refresh never prompts.
+- **Call flow**: a standalone flow panel for the active file, generated from the syntax tree and project index. It expands from the detected entries (module-level calls and `main`) and draws every call site, including calls resolved to other files as clickable terminal nodes; functions no entry reaches are grouped as orphan flows.
+- **Box-and-arrow flow chart**: entries are layered from top to bottom. Calls into the next layer go down, same-layer calls go left to right, and back/recursive edges are dashed. Multiple entries and orphan flows use tabs inside the panel.
+- **Default-on AST flow**: after a four-tier explanation finishes, the AST flow opens automatically in its own panel. It consumes 0 tokens and no longer asks whether to draw it; auto-refresh only updates an already-open flow panel.
+- **2-tier / 4-tier views**: switch between `AST` / `LLM` and `L1` / `L2` / `L3` / `L4`. AST, L3 and L4 always work; LLM/L1/L2 reuse the current file's semantic analysis, and if it is missing, CodeLadder checks for a usable model and asks before calling it.
+- **Flow node navigation**: clicking a node opens its definition and focuses that function's ladder block (L1, falling back to L3); the `call at` badge jumps to the call line.
+- **Token badge**: the flow panel always shows its drawing cost; AST generation is `0 tokens · no model call`. LLM semantic upgrades reuse the four-tier analysis and count their tokens in the ladder panel.
+- `CodeLadder: Show Call Flow` (`codeReadable.showFlow`).
 
 ### Changed
 
