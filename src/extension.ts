@@ -15,12 +15,12 @@ import type { FlowSemantic } from './ui/flowPanel';
 import { ProjectIndex } from './index/projectIndex';
 import type { SourceFileInfo } from './index/projectIndex';
 import { buildFileContext } from './context/contextBuilder';
-import { enrichWithLlm } from './llm/client';
-import type { LlmOutcome, TokenUsage } from './llm/client';
+import { describeUnresolvedWithLlm, enrichWithLlm } from './llm/client';
+import type { LlmOutcome, TokenUsage, UnresolvedCall } from './llm/client';
 import { AnalysisCache, groupTextKey, hashText, planAnalysis } from './llm/analysisCache';
 import { buildExplainGroups } from './parser/groups';
 import { buildCallFlow, calleeBaseName } from './flow/callFlow';
-import type { CallFlow, FlowResolver, FlowTarget } from './flow/callFlow';
+import type { CallFlow, FlowNode, FlowResolver, FlowTarget } from './flow/callFlow';
 import { registerSelectionExplainer } from './selection/explainSelection';
 import { flowText, getLang, uiText } from './i18n';
 import type { Lang, UiText } from './i18n';
@@ -31,7 +31,16 @@ let highlight: HighlightManager | undefined;
 /** 最近一次阶梯视图内容：切回阶梯视图时恢复，不触发模型调用 */
 let lastLadderView: { payload: ProjectionPayload; ui: UiText; docKey: string } | undefined;
 /** 最近一次流程视图数据：切回流程视图时直接重渲染，避免重复构建 */
-let lastFlowView: { docKey: string; flow: CallFlow; semantic?: FlowSemantic; usage: TokenUsage | null } | undefined;
+let lastFlowView: {
+  docKey: string;
+  flow: CallFlow;
+  semantic?: FlowSemantic;
+  usage: TokenUsage | null;
+  /** 模型为未解析调用推断的用途（按展示名索引） */
+  descriptions?: Record<string, string>;
+  /** 未解析释义单独累计的 token，展示时并入语义徽标 */
+  extraUsage?: TokenUsage | null;
+} | undefined;
 /** 流程图当前对应的文件；语义升级与自动刷新时避免把别的文件的图覆盖掉 */
 let flowDocUri: string | undefined;
 /** 避免连续点击「生成并升级」叠加多个模型请求 */
@@ -420,6 +429,8 @@ async function runExplain(target?: vscode.TextEditor, force = false, autoFlow = 
         state: 'ready',
         tech: ctx.tech,
       };
+      // 本次没有调用模型：沿用缓存记录的历史用量，避免界面显示成 0
+      sessionUsage = sessionUsage ?? cached.usage ?? null;
       showLadder(payload, ui, docKey);
       panel?.setUsage(sessionUsage);
       panel?.focusBlocks(unitsCoveringLine(currentUnits, line));
@@ -499,7 +510,14 @@ async function runExplain(target?: vscode.TextEditor, force = false, autoFlow = 
     const bullets = needSummary ? outcome.bullets : (cached?.bullets ?? outcome.bullets);
 
     applyLlmResult(payload, { l1: mergedL1, l2: mergedL2 });
-    analysisCache.set(cacheKey, { summary, bullets, summaryKey, l1: cachedL1, l2: cachedL2 });
+    analysisCache.set(cacheKey, {
+      summary,
+      bullets,
+      summaryKey,
+      l1: cachedL1,
+      l2: cachedL2,
+      usage: addUsage(cached?.usage ?? null, outcome.usage ?? runUsage) ?? undefined,
+    });
     saveAnalysisCache();
     payload.context = {
       summary,
@@ -621,10 +639,28 @@ async function autoUpdateFlow(
     const flow = await buildFlowFor(editor, languageId);
     const semantic = semanticFromPayload(payload);
     const usage = sessionUsageDoc === docKey ? sessionUsage : null;
+    const same = lastFlowView?.docKey === docKey ? lastFlowView : undefined;
     flowDocUri = docKey;
-    lastFlowView = { docKey, flow, semantic, usage };
+    lastFlowView = {
+      docKey,
+      flow,
+      semantic,
+      usage,
+      descriptions: same?.descriptions,
+      extraUsage: same?.extraUsage,
+    };
     if (onFlowView) {
-      panel?.renderFlow(flow, flowText(getLang()), semantic, usage, false);
+      panel?.renderFlow(
+        flow,
+        flowText(getLang()),
+        semantic,
+        addUsage(usage, lastFlowView.extraUsage),
+        lastFlowView.descriptions,
+        false,
+      );
+    }
+    if (semantic.available) {
+      void describeUnresolved(docKey, flow);
     }
   } catch {
     // 流程图失败不应影响已经展示的阶梯解释
@@ -651,7 +687,14 @@ async function switchPanelView(view: PanelView): Promise<void> {
   }
   const docKey = currentDocUri?.toString();
   if (lastFlowView && lastFlowView.docKey === docKey) {
-    panel.renderFlow(lastFlowView.flow, flowText(getLang()), lastFlowView.semantic, lastFlowView.usage, true);
+    panel.renderFlow(
+      lastFlowView.flow,
+      flowText(getLang()),
+      lastFlowView.semantic,
+      addUsage(lastFlowView.usage, lastFlowView.extraUsage),
+      lastFlowView.descriptions,
+      true,
+    );
     return;
   }
   const editor = visibleTargetEditor() ?? vscode.window.activeTextEditor;
@@ -679,11 +722,81 @@ async function openFlowFor(editor: vscode.TextEditor, semantic?: FlowSemantic): 
     const sem = semantic
       ?? (lastLadderView?.docKey === docKey ? semanticFromPayload(lastLadderView.payload) : undefined);
     const usage = sessionUsageDoc === docKey ? sessionUsage : null;
+    const same = lastFlowView?.docKey === docKey ? lastFlowView : undefined;
     flowDocUri = docKey;
-    lastFlowView = { docKey, flow, semantic: sem, usage };
-    panel?.renderFlow(flow, flowText(getLang()), sem, usage, true);
+    lastFlowView = {
+      docKey,
+      flow,
+      semantic: sem,
+      usage,
+      descriptions: same?.descriptions,
+      extraUsage: same?.extraUsage,
+    };
+    panel?.renderFlow(
+      flow,
+      flowText(getLang()),
+      sem,
+      addUsage(usage, lastFlowView.extraUsage),
+      lastFlowView.descriptions,
+      true,
+    );
+    if (sem?.available) {
+      void describeUnresolved(docKey, flow);
+    }
   } catch (err) {
     vscode.window.showErrorMessage(`${ui.errPrefix}${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+/** 收集流程中的未解析调用（按展示名去重），交给模型推断用途 */
+function collectUnresolved(flow: CallFlow): UnresolvedCall[] {
+  const seen = new Set<string>();
+  const out: UnresolvedCall[] = [];
+  const walk = (node: FlowNode): void => {
+    if (node.kind === 'unresolved') {
+      const key = node.display || node.name;
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push({ key, name: node.name, callText: node.callText, file: node.file, line: node.line });
+      }
+    }
+    node.children.forEach(walk);
+  };
+  flow.roots.forEach(walk);
+  flow.orphans.forEach(walk);
+  return out;
+}
+
+/**
+ * 让模型补全未解析调用的作用：仅在已有 LLM 语义（用户已同意使用模型）时触发，
+ * 结果按展示名回填到流程节点；不会切换视图，也不会影响阶梯面板。
+ */
+async function describeUnresolved(docKey: string, flow: CallFlow): Promise<void> {
+  const targets = collectUnresolved(flow).filter((t) => !lastFlowView?.descriptions?.[t.key]);
+  if (targets.length === 0) {
+    return;
+  }
+  const outcome = await describeUnresolvedWithLlm(targets, getLang());
+  if (!outcome.ok || !lastFlowView || lastFlowView.docKey !== docKey) {
+    return;
+  }
+  if (Object.keys(outcome.descriptions).length === 0) {
+    return;
+  }
+  lastFlowView = {
+    ...lastFlowView,
+    descriptions: { ...(lastFlowView.descriptions ?? {}), ...outcome.descriptions },
+    extraUsage: addUsage(lastFlowView.extraUsage ?? null, outcome.usage),
+  };
+  if (panel?.visible && panel.currentView === 'flow') {
+    panel.renderFlow(
+      lastFlowView.flow,
+      flowText(getLang()),
+      lastFlowView.semantic,
+      addUsage(lastFlowView.usage, lastFlowView.extraUsage),
+      lastFlowView.descriptions,
+      false,
+    );
   }
 }
 

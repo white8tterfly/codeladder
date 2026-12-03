@@ -427,7 +427,9 @@ export function buildCallFlow(options: CallFlowOptions): CallFlow {
 
   const roots: FlowNode[] = [];
   if (moduleCalls.length > 0) {
-    const endLine = moduleCalls.reduce((max, site) => Math.max(max, site.line), 1);
+    // 模块入口是"文件加载时执行的顶层语句"这一虚拟节点，不是函数，也不对应某段连续代码；
+    // 只锚定首个顶层调用行，避免选中从第一个顶层调用到最后一个顶层调用的整段文件。
+    const startLine = moduleCalls.reduce((min, site) => Math.min(min, site.line), moduleCalls[0].line);
     const moduleRoot: FlowNode = {
       id: `n${nodeSeq++}`,
       kind: 'module',
@@ -435,8 +437,8 @@ export function buildCallFlow(options: CallFlowOptions): CallFlow {
       display: '__module__',
       file: relPath,
       uri: fileUri,
-      line: 1,
-      endLine,
+      line: startLine,
+      endLine: startLine,
       children: [],
     };
     nodeCount++;

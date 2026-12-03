@@ -349,6 +349,143 @@ async function requestBatch(
   return parsed;
 }
 
+// ---------------- 未解析调用释义 ----------------
+
+/** 工程内找不到定义、需要模型按名称 / 调用表达式推断用途的调用 */
+export interface UnresolvedCall {
+  /** 与流程图节点一致的展示名，用作回填 key */
+  key: string;
+  name: string;
+  callText?: string;
+  file?: string;
+  line?: number;
+}
+
+export type UnresolvedOutcome =
+  | { ok: true; descriptions: Record<string, string>; usage?: TokenUsage }
+  | LlmFailure;
+
+/** 同一批未解析调用在途时复用 Promise，避免自动刷新重复计费 */
+const unresolvedInflight = new Map<string, Promise<UnresolvedOutcome>>();
+
+export function describeUnresolvedWithLlm(
+  calls: UnresolvedCall[],
+  lang: Lang,
+): Promise<UnresolvedOutcome> {
+  if (calls.length === 0) {
+    return Promise.resolve({ ok: true, descriptions: {} });
+  }
+  const key = hashText([
+    'unresolved',
+    lang,
+    calls
+      .map((c) => `${c.key}\t${c.name}\t${c.callText ?? ''}`)
+      .sort()
+      .join('\n'),
+  ].join('\u0000'));
+  const running = unresolvedInflight.get(key);
+  if (running) {
+    return running;
+  }
+  const task = runUnresolvedRequest(calls, lang);
+  unresolvedInflight.set(key, task);
+  void task.then(
+    () => unresolvedInflight.delete(key),
+    () => unresolvedInflight.delete(key),
+  );
+  return task;
+}
+
+async function runUnresolvedRequest(
+  calls: UnresolvedCall[],
+  lang: Lang,
+): Promise<UnresolvedOutcome> {
+  const system = lang === 'zh' ? UNRESOLVED_SYSTEM_ZH : UNRESOLVED_SYSTEM_EN;
+  const completion = await completeModel(system, buildUnresolvedPrompt(calls, lang));
+  if (!completion.ok) {
+    return completion;
+  }
+  const descriptions = parseUnresolved(completion.text, new Set(calls.map((c) => c.key)));
+  if (!descriptions) {
+    return { ok: false, reason: 'failed', detail: 'unparsable response' };
+  }
+  return { ok: true, descriptions, usage: completion.usage };
+}
+
+function buildUnresolvedPrompt(calls: UnresolvedCall[], lang: Lang): string {
+  const rows = calls.map((c) => [
+    c.key,
+    c.name,
+    clip(c.callText ?? '', 120) || '-',
+    `${c.file ?? ''}:L${c.line ?? 0}`,
+  ].join('\t'));
+  if (lang === 'en') {
+    return [
+      '## Calls without a definition in this project',
+      'key<TAB>name<TAB>call expression<TAB>location',
+      ...rows,
+      '',
+      '## Task',
+      'For each key, write one short English sentence on what this call most likely does,',
+      'using the name, the call expression and common standard-library / framework knowledge.',
+      '1. items: one entry per key (<= 18 words, plain language).',
+      '2. Only use the listed keys; return "" when you cannot tell.',
+      '3. Do not invent parameter meanings, return shapes or business rules.',
+      '',
+      'Output: {"items":[{"key":"...","text":"..."}]}',
+    ].join('\n');
+  }
+  return [
+    '## 工程内找不到定义的调用',
+    'key<TAB>名称<TAB>调用表达式<TAB>位置',
+    ...rows,
+    '',
+    '## 任务',
+    '这些调用在当前工程里找不到定义。请根据函数名、调用表达式和常见的标准库 / 框架知识，',
+    '为每个 key 写一句中文说明，讲清它大概率做什么。',
+    '1. items：为每个 key 写一条（≤30字，纯白话）。',
+    '2. 只使用列出的 key；无法判断时 text 返回空字符串。',
+    '3. 不要编造具体的参数含义、返回值结构或业务规则。',
+    '',
+    '输出格式：{"items":[{"key":"...","text":"..."}]}',
+  ].join('\n');
+}
+
+function parseUnresolved(
+  content: string,
+  allowed: Set<string>,
+): Record<string, string> | undefined {
+  const cleaned = content.replace(/<[^<>]*end[^<>]*thinking[^<>]*>/gi, '');
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start < 0 || end <= start) {
+    return undefined;
+  }
+  let obj: { items?: unknown };
+  try {
+    obj = JSON.parse(cleaned.slice(start, end + 1));
+  } catch {
+    return undefined;
+  }
+  const out: Record<string, string> = {};
+  if (!Array.isArray(obj.items)) {
+    return out;
+  }
+  for (const item of obj.items) {
+    if (!item || typeof item !== 'object') {
+      continue;
+    }
+    const entry = item as { key?: unknown; text?: unknown };
+    if (typeof entry.key !== 'string' || !allowed.has(entry.key)) {
+      continue;
+    }
+    if (typeof entry.text === 'string' && entry.text.trim()) {
+      out[entry.key] = clip(entry.text.trim(), 90);
+    }
+  }
+  return out;
+}
+
 // ---------------- 选区解释 ----------------
 
 /** 面板需要的解释结构；事实（定义 / 引用）由选区探测提供，模型只负责写文字 */
@@ -436,6 +573,18 @@ const SYSTEM_PROMPT_EN = [
   'You are a senior software engineer helping non-developers understand production code.',
   'You must infer the business context, the intent and the steps yourself. Use only the given code and project context. Never invent business rules, data, or calls.',
   'Only handle the explanation group indexes listed by the user. Do not add unlisted groups.',
+  'Return a single JSON object. No Markdown, no code fences, no extra prose.',
+].join('\n');
+
+const UNRESOLVED_SYSTEM_ZH = [
+  '你是资深软件工程师，负责推断代码里暂时找不到定义的调用。',
+  '只能依据函数名、调用表达式和常见的标准库 / 框架知识作答；证据不足就留空，不要编造参数、返回值或业务。',
+  '输出必须是 JSON 对象，不要 Markdown、不要代码围栏、不要解释文字。',
+].join('\n');
+
+const UNRESOLVED_SYSTEM_EN = [
+  'You are a senior software engineer inferring calls that have no definition in the project.',
+  'Use only the callee name, the call expression and common standard-library / framework knowledge. If evidence is thin, leave it empty; never invent parameters, return values or business rules.',
   'Return a single JSON object. No Markdown, no code fences, no extra prose.',
 ].join('\n');
 

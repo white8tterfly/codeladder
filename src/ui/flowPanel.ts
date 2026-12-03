@@ -92,14 +92,11 @@ const FLOW_CSS = `
   --shadow-2:0 16px 34px -20px rgba(0,0,0,.9);
   --tier:#2dd4bf;--tier-soft:rgba(45,212,191,.10);--tier-ink:#5eead4;--tier-line:rgba(45,212,191,.35);
 }
-:root[data-tier="L1"]{--tier:#14b8a6;--tier-soft:#e7f8f4;--tier-ink:#0f6f66;--tier-line:#b6e8df}
-:root[data-tier="L2"]{--tier:#0d9488;--tier-soft:#ddf3ee;--tier-ink:#0c635c;--tier-line:#a0e1d7}
-:root[data-tier="L3"]{--tier:#0f766e;--tier-soft:#d1eee8;--tier-ink:#0b564f;--tier-line:#89d7ca}
-:root[data-tier="L4"]{--tier:#115e59;--tier-soft:#c5eae3;--tier-ink:#0a4641;--tier-line:#74ccbf}
-:root[data-theme="dark"][data-tier="L1"]{--tier:#14b8a6;--tier-soft:rgba(20,184,166,.07);--tier-ink:#5eead4;--tier-line:rgba(94,234,212,.28)}
-:root[data-theme="dark"][data-tier="L2"]{--tier:#2dd4bf;--tier-soft:rgba(45,212,191,.10);--tier-ink:#7de9d8;--tier-line:rgba(125,233,216,.3)}
-:root[data-theme="dark"][data-tier="L3"]{--tier:#5eead4;--tier-soft:rgba(94,234,212,.13);--tier-ink:#99f6e4;--tier-line:rgba(153,246,228,.32)}
-:root[data-theme="dark"][data-tier="L4"]{--tier:#99f6e4;--tier-soft:rgba(153,246,228,.16);--tier-ink:#ccfbf1;--tier-line:rgba(204,251,241,.35)}
+/* 视图档位只保留两档：显示 L1 = 原 L2（步骤），L2 = 原 L4（代码） */
+:root[data-tier="L1"]{--tier:#0d9488;--tier-soft:#ddf3ee;--tier-ink:#0c635c;--tier-line:#a0e1d7}
+:root[data-tier="L2"]{--tier:#115e59;--tier-soft:#c5eae3;--tier-ink:#0a4641;--tier-line:#74ccbf}
+:root[data-theme="dark"][data-tier="L1"]{--tier:#2dd4bf;--tier-soft:rgba(45,212,191,.10);--tier-ink:#7de9d8;--tier-line:rgba(125,233,216,.3)}
+:root[data-theme="dark"][data-tier="L2"]{--tier:#99f6e4;--tier-soft:rgba(153,246,228,.16);--tier-ink:#ccfbf1;--tier-line:rgba(204,251,241,.35)}
 *{box-sizing:border-box}
 html,body{height:100%}
 body{margin:0;display:flex;flex-direction:column;position:relative;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.7;letter-spacing:0;font-kerning:normal;-webkit-font-smoothing:antialiased}
@@ -129,8 +126,8 @@ header{position:relative;z-index:1;flex:0 0 auto;display:flex;align-items:center
 .viewbar button.on{color:var(--tier-ink)}
 .viewbar button.on::after{content:'';position:absolute;left:10px;right:10px;bottom:-1px;height:2px;border-radius:2px;background:var(--tier)}
 
-/* ---- 四档卡片：与阶梯面板同款 ---- */
-.tierbar{position:relative;z-index:1;flex:0 0 auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;padding:12px 20px 0}
+/* ---- 两档卡片：与阶梯面板同款 ---- */
+.tierbar{position:relative;z-index:1;flex:0 0 auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding:12px 20px 0}
 .tier-tab{position:relative;display:flex;flex-direction:column;gap:1px;padding:9px 11px 9px;font-family:inherit;color:var(--ink);text-align:left;cursor:pointer;background:var(--surface);border:1px solid var(--line);border-radius:11px;box-shadow:var(--shadow-1);transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease}
 .tier-tab::after{content:'';position:absolute;left:11px;right:11px;top:-1px;height:2px;border-radius:2px;background:var(--tab);opacity:.18;transition:opacity .16s ease}
 .tier-tab:hover{transform:translateY(-1px);border-color:var(--line-strong)}
@@ -145,13 +142,9 @@ header{position:relative;z-index:1;flex:0 0 auto;display:flex;align-items:center
 .tier-meter i{height:3px;flex:1;border-radius:2px;background:var(--surface-3)}
 .tier-meter i.on{background:var(--tab);opacity:.85}
 .tier-tab[data-tier="L1"]{--tab:#0d9488}
-.tier-tab[data-tier="L2"]{--tab:#0f766e}
-.tier-tab[data-tier="L3"]{--tab:#115e59}
-.tier-tab[data-tier="L4"]{--tab:#134e4a}
+.tier-tab[data-tier="L2"]{--tab:#115e59}
 :root[data-theme="dark"] .tier-tab[data-tier="L1"]{--tab:#5eead4}
-:root[data-theme="dark"] .tier-tab[data-tier="L2"]{--tab:#7de9d8}
-:root[data-theme="dark"] .tier-tab[data-tier="L3"]{--tab:#99f6e4}
-:root[data-theme="dark"] .tier-tab[data-tier="L4"]{--tab:#ccfbf1}
+:root[data-theme="dark"] .tier-tab[data-tier="L2"]{--tab:#99f6e4}
 
 .toolbar{position:relative;z-index:1;flex:0 0 auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 20px 0}
 .stats{display:flex;flex-wrap:wrap;gap:6px}
@@ -161,11 +154,14 @@ header{position:relative;z-index:1;flex:0 0 auto;display:flex;align-items:center
 .toggle input{accent-color:var(--tier);margin:0}
 .hint{position:relative;z-index:1;flex:0 0 auto;padding:9px 20px 11px;font-size:12px;line-height:1.6;color:var(--ink-3)}
 
-.tabs{position:relative;z-index:1;flex:0 0 auto;display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:0 20px 10px}
+.tabs{position:relative;z-index:1;flex:0 0 auto;display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:0 20px 12px}
 .tabs:empty{display:none}
-.tabs button{appearance:none;border:1px solid transparent;background:transparent;color:var(--ink-3);font:600 11px/1 var(--mono);letter-spacing:.04em;border-radius:6px;padding:5px 9px;cursor:pointer;white-space:nowrap;transition:background .15s ease,color .15s ease,border-color .15s ease}
-.tabs button:hover{background:var(--surface-2);color:var(--ink-2)}
+.tabs-label{font:600 11px/1 var(--sans);letter-spacing:.02em;color:var(--ink-3);margin-right:2px}
+.tabs button{display:inline-flex;align-items:center;gap:6px;appearance:none;border:1px solid var(--line);background:var(--surface);color:var(--ink-2);font:600 11.5px/1 var(--mono);letter-spacing:.02em;border-radius:999px;padding:5px 10px;cursor:pointer;white-space:nowrap;box-shadow:var(--shadow-1);transition:transform .15s ease,background .15s ease,color .15s ease,border-color .15s ease,box-shadow .15s ease}
+.tabs button::before{content:'';width:5px;height:5px;border-radius:50%;background:var(--line-strong);transition:background .15s ease}
+.tabs button:hover{transform:translateY(-1px);border-color:var(--line-strong);color:var(--ink);box-shadow:var(--shadow-2)}
 .tabs button.on{background:var(--tier-soft);border-color:var(--tier);color:var(--ink)}
+.tabs button.on::before{background:var(--tier)}
 
 main{position:relative;z-index:1;flex:1 1 auto;overflow:auto;min-height:0;scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}
 .graph{position:relative;margin:0 auto 24px;min-height:140px}
@@ -227,12 +223,17 @@ const FLOW_JS = `
   var flow = null;
   var semantic = null;
   var semanticUsage = null;
+  /** 模型为未解析调用推断的用途，按节点展示名索引 */
+  var unresolvedText = {};
   var showExternal = true;
   var showUnresolved = true;
   var activeTier = 'L1';
-  var TIER_ORDER = ['L1', 'L2', 'L3', 'L4'];
+  /** 视图只保留两档：L1 = 原 L2（步骤），L2 = 原 L4（代码） */
+  var TIER_ORDER = ['L1', 'L2'];
   var components = [];
   var activeComponent = 0;
+  /** 最近一次布局的节点索引：档位切换只改标签，不重新布局 */
+  var currentNodes = {};
 
   function syncTheme(){
     var cls = document.body.className || '';
@@ -279,10 +280,9 @@ const FLOW_JS = `
   }
   function semanticMap(tier){
     if(!semantic){ return null; }
-    if(tier === 'L1'){ return semantic.l1 || null; }
-    if(tier === 'L2'){ return semantic.l2 || null; }
-    if(tier === 'L3'){ return semantic.l3 || null; }
-    if(tier === 'L4'){ return semantic.l4 || null; }
+    // 视图档位与四档解释的映射：L1 → 原 L2（步骤），L2 → 原 L4（代码）
+    if(tier === 'L1'){ return semantic.l2 || null; }
+    if(tier === 'L2'){ return semantic.l4 || null; }
     return null;
   }
   function semanticText(node){
@@ -293,8 +293,11 @@ const FLOW_JS = `
   }
   function labelFor(node){
     if(node.kind === 'external'){ return UI.kindExternal; }
-    if(node.kind === 'unresolved'){ return UI.kindUnresolved; }
-    if(node.kind === 'module'){ return UI.moduleLabel; }
+    if(node.kind === 'unresolved'){
+      return unresolvedText[node.display || node.name] || UI.kindUnresolved;
+    }
+    // 模块级入口的名称已经说明了身份，不再重复一行标签
+    if(node.kind === 'module'){ return ''; }
     var text = semanticText(node);
     if(text){ return text; }
     return needsLlm(activeTier) ? UI.llmMissing : '';
@@ -319,33 +322,26 @@ const FLOW_JS = `
       stat(UI.statOrphans, s.orphans || 0);
   }
 
-  // 绘制消耗固定为 0（AST-only）；L1/L2 语义消耗来自阶梯分析，单独一枚徽标
+  // 只展示累计 token 消耗，不区分绘制/语义，与阶梯面板保持一致
   function usageChip(text, tip){
     return '<span class="usage" title="' + attr(tip) + '">' + esc(text) + '</span>';
   }
   function renderUsage(){
     var el = document.getElementById('usage');
     if(!el || !flow){ return; }
-    var u = flow.usage || {prompt: 0, completion: 0, total: 0, estimated: false};
-    var total = Number(u.total) || 0;
-    var tip = [UI.tokenTip];
-    if(total){
-      tip.push(UI.tokenInput + ' ' + (Number(u.prompt) || 0).toLocaleString());
-      tip.push(UI.tokenOutput + ' ' + (Number(u.completion) || 0).toLocaleString());
-      if(u.estimated){ tip.push(UI.tokenEstimated); }
-    } else {
-      tip.push(UI.tokenZero);
+    var u = semanticUsage;
+    var total = u ? (Number(u.total) || 0) : 0;
+    if(!u || !total){
+      el.innerHTML = '';
+      return;
     }
-    var html = usageChip(UI.usageDraw + ' ' + (u.estimated ? '≈' : '') + total.toLocaleString() + ' ' + UI.tokenUnit, tip.join('\\n'));
-    if(semanticUsage){
-      var sTotal = Number(semanticUsage.total) || 0;
-      var sTip = [UI.usageSemanticTip];
-      sTip.push(UI.tokenInput + ' ' + (Number(semanticUsage.prompt) || 0).toLocaleString());
-      sTip.push(UI.tokenOutput + ' ' + (Number(semanticUsage.completion) || 0).toLocaleString());
-      if(semanticUsage.estimated){ sTip.push(UI.tokenEstimated); }
-      html += usageChip(UI.usageSemantic + ' ' + (semanticUsage.estimated ? '≈' : '') + sTotal.toLocaleString() + ' ' + UI.tokenUnit, sTip.join('\\n'));
-    }
-    el.innerHTML = html;
+    var tip = [
+      UI.tokenTip,
+      UI.tokenInput + ' ' + (Number(u.prompt) || 0).toLocaleString(),
+      UI.tokenOutput + ' ' + (Number(u.completion) || 0).toLocaleString()
+    ];
+    if(u.estimated){ tip.push(UI.tokenEstimated); }
+    el.innerHTML = usageChip((u.estimated ? '≈' : '') + total.toLocaleString() + ' ' + UI.tokenUnit, tip.join('\\n'));
   }
 
   function buildComponents(){
@@ -562,11 +558,8 @@ const FLOW_JS = `
       var p = layout.pos[rec.key];
       if(!p){ continue; }
       var name = node.kind === 'module' ? UI.kindModule : (node.display || node.name);
-      var meta = '';
-      if(node.kind !== 'module'){
-        var filePrefix = (node.file && flow && node.file !== flow.file) ? (node.file + ' · ') : '';
-        meta = esc(filePrefix + lineLabel(node.line, node.endLine));
-      }
+      var filePrefix = (node.file && flow && node.file !== flow.file) ? (node.file + ' · ') : '';
+      var meta = esc(filePrefix + lineLabel(node.line, node.endLine));
       var call = node.callLine
         ? '<button type="button" class="gcall" data-call="' + node.callLine + '">' + esc(UI.callAt) + ' L' + node.callLine + '</button>'
         : '';
@@ -579,9 +572,11 @@ const FLOW_JS = `
       }
       var external = node.kind === 'external' || node.kind === 'unresolved';
       var label = labelFor(node);
+      var title = node.kind === 'module' ? ' title="' + attr(UI.moduleHint) + '"' : '';
       html += '<div class="gnode' + (external ? ' is-external' : '') + '"' +
-        ' role="button" tabindex="0"' +
+        ' role="button" tabindex="0"' + title +
         ' style="left:' + p.x + 'px;top:' + p.y + 'px;width:' + layout.NODE_W + 'px;height:' + layout.NODE_H + 'px"' +
+        ' data-key="' + attr(rec.key) + '"' +
         ' data-uri="' + attr(node.uri || '') + '" data-line="' + node.line + '" data-end="' + node.endLine + '">' +
         '<div class="top"><span class="kind ' + node.kind + '">' + esc(kindLabel(node.kind)) + '</span>' +
         '<span class="name">' + esc(name) + '</span></div>' +
@@ -599,9 +594,9 @@ const FLOW_JS = `
       box.innerHTML = '';
       return;
     }
-    var html = '';
+    var html = '<span class="tabs-label">' + esc(UI.tabsLabel) + '</span>';
     for(var i = 0; i < components.length; i++){
-      html += '<button type="button" data-comp="' + i + '" class="' + (i === activeComponent ? 'on' : '') + '">' +
+      html += '<button type="button" data-comp="' + i + '" aria-pressed="' + (i === activeComponent) + '" class="' + (i === activeComponent ? 'on' : '') + '">' +
         esc(components[i].title) + '</button>';
     }
     box.innerHTML = html;
@@ -651,6 +646,7 @@ const FLOW_JS = `
     var graphEl = document.getElementById('graph');
     var emptyEl = document.getElementById('empty');
     var noteEl = document.getElementById('note');
+    currentNodes = {};
     if(!flow || !components.length){
       graphEl.innerHTML = '';
       graphEl.style.width = '0';
@@ -675,9 +671,36 @@ const FLOW_JS = `
     emptyEl.style.display = 'none';
     graphEl.style.width = layout.W + 'px';
     graphEl.style.height = layout.H + 'px';
+    for(var ni = 0; ni < layout.nodes.length; ni++){
+      currentNodes[layout.nodes[ni].key] = layout.nodes[ni].node;
+    }
     graphEl.innerHTML = svgFor(layout) + nodesFor(layout);
     renderGate();
     noteEl.textContent = flow.truncated ? tpl(UI.truncatedNote, 400) : '';
+  }
+
+  /** 档位切换只更新节点标签与门禁，复用已有布局，避免整图重建卡顿 */
+  function refreshLabels(){
+    var cards = document.querySelectorAll('#graph .gnode');
+    for(var i = 0; i < cards.length; i++){
+      var card = cards[i];
+      var node = currentNodes[card.getAttribute('data-key')];
+      if(!node){ continue; }
+      var label = labelFor(node);
+      var el = card.querySelector('.label');
+      if(label && !el){
+        el = document.createElement('div');
+        el.className = 'label';
+        var call = card.querySelector('.gcall');
+        if(call){ card.insertBefore(el, call); } else { card.appendChild(el); }
+      }
+      if(!label){
+        if(el){ el.parentNode.removeChild(el); }
+        continue;
+      }
+      if(el.textContent !== label){ el.textContent = label; }
+    }
+    renderGate();
   }
 
   function render(){
@@ -735,19 +758,23 @@ const FLOW_JS = `
 
   document.getElementById('tierbar').addEventListener('click', function(ev){
     var target = ev.target;
-    if(!target || !target.getAttribute){ return; }
-    var tier = target.getAttribute('data-tier');
-    if(tier){
-      activeTier = tier;
-      renderTierbar();
-      renderGraph();
-    }
+    if(!target || !target.closest){ return; }
+    // 档位卡片内部还有多层 span，必须向上找按钮，否则点文字区域不生效
+    var btn = target.closest('button[data-tier]');
+    if(!btn){ return; }
+    var tier = btn.getAttribute('data-tier');
+    if(!tier || tier === activeTier){ return; }
+    activeTier = tier;
+    renderTierbar();
+    refreshLabels();
   });
 
   document.getElementById('tabs').addEventListener('click', function(ev){
     var target = ev.target;
-    if(!target || !target.getAttribute){ return; }
-    var value = target.getAttribute('data-comp');
+    if(!target || !target.closest){ return; }
+    var btn = target.closest('button[data-comp]');
+    if(!btn){ return; }
+    var value = btn.getAttribute('data-comp');
     if(value == null){ return; }
     activeComponent = parseInt(value, 10) || 0;
     renderTabs();
@@ -807,6 +834,7 @@ const FLOW_JS = `
       flow = msg.flow;
       semantic = msg.semantic || null;
       semanticUsage = msg.usage || null;
+      unresolvedText = msg.descriptions || {};
       components = buildComponents();
       activeComponent = 0;
       render();

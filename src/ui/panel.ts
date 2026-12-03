@@ -55,7 +55,9 @@ export class ExplainPanel {
 
   public show(): void {
     if (this.panel) {
-      this.panel.reveal(vscode.ViewColumn.Beside);
+      // 不要用 ViewColumn.Beside 重新 reveal：点击页签后 webview 会成为活动编辑器，
+      // 再「在旁边显示」会把面板挪到新列并重置尺寸。
+      this.panel.reveal(undefined, true);
       return;
     }
     this.attach(vscode.window.createWebviewPanel(
@@ -80,7 +82,10 @@ export class ExplainPanel {
     if (this.loadedView !== view) {
       this.reload();
     }
-    this.panel.reveal(vscode.ViewColumn.Beside);
+    // 面板已可见时不做任何 reveal，避免列位置/尺寸被重新计算。
+    if (!this.panel.visible) {
+      this.panel.reveal(undefined, true);
+    }
   }
 
   public get currentView(): PanelView {
@@ -155,6 +160,7 @@ export class ExplainPanel {
     flowUi: FlowText | undefined,
     semantic: FlowSemantic | undefined,
     usage: TokenUsage | null,
+    descriptions?: Record<string, string>,
     reveal = true,
   ): void {
     if (flowUi) {
@@ -168,7 +174,7 @@ export class ExplainPanel {
     if (this.view !== 'flow') {
       return;
     }
-    this.post({ type: 'render', flow, semantic, usage });
+    this.post({ type: 'render', flow, semantic, usage, descriptions: descriptions ?? {} });
   }
 
   /** 高亮指定语义单元（代码行光标移动时） */

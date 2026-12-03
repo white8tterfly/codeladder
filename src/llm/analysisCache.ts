@@ -5,6 +5,7 @@
 import { createHash } from 'crypto';
 import type { ExplainGroup, SemanticUnit } from '../model/types';
 import type { FileContext } from '../context/contextBuilder';
+import type { TokenUsage } from './client';
 
 export interface CachedAnalysis {
   summary: string;
@@ -14,6 +15,8 @@ export interface CachedAnalysis {
   l1: Map<string, string>;
   /** 分组 key → L2 文本 */
   l2: Map<string, string>;
+  /** 该文件语义结果累计消耗的 token；缓存命中时用于还原用量显示 */
+  usage?: TokenUsage;
 }
 
 export interface AnalysisPlan {
@@ -35,6 +38,7 @@ interface StoredFile {
   summaryKey: string;
   l1: Array<[string, string]>;
   l2: Array<[string, string]>;
+  usage?: TokenUsage;
 }
 
 export interface StoredAnalysisCache {
@@ -88,6 +92,7 @@ export class AnalysisCache {
         summaryKey: v.summaryKey,
         l1: [...v.l1],
         l2: [...v.l2],
+        usage: v.usage,
       }]),
     };
   }
@@ -113,6 +118,7 @@ export class AnalysisCache {
         summaryKey: typeof value.summaryKey === 'string' ? value.summaryKey : '',
         l1: toTextMap(value.l1),
         l2: toTextMap(value.l2),
+        usage: toUsage(value.usage),
       });
     }
   }
@@ -129,6 +135,20 @@ function toTextMap(pairs: unknown): Map<string, string> {
     }
   }
   return map;
+}
+
+function toUsage(raw: unknown): TokenUsage | undefined {
+  if (!raw || typeof raw !== 'object') {
+    return undefined;
+  }
+  const u = raw as { prompt?: unknown; completion?: unknown; total?: unknown; estimated?: unknown };
+  const prompt = Number(u.prompt) || 0;
+  const completion = Number(u.completion) || 0;
+  const total = Number(u.total) || prompt + completion;
+  if (!total) {
+    return undefined;
+  }
+  return { prompt, completion, total, estimated: !!u.estimated };
 }
 
 export function planAnalysis(

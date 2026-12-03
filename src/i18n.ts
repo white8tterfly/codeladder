@@ -96,6 +96,10 @@ export interface FlowText {
   entryEmpty: string;
   orphanTitle: string;
   orphanEmpty: string;
+  /** 游离流程页签前缀 */
+  orphanTab: string;
+  /** 多入口切换条的前置说明 */
+  tabsLabel: string;
   kindEntry: string;
   kindModule: string;
   kindFunction: string;
@@ -118,12 +122,11 @@ export interface FlowText {
   tokenInput: string;
   tokenOutput: string;
   tokenEstimated: string;
-  tokenZero: string;
-  tiers: Record<'L1' | 'L2' | 'L3' | 'L4', { name: string; desc: string }>;
-  usageDraw: string;
-  usageSemantic: string;
-  usageSemanticTip: string;
+  /** 视图只保留两档，名称/描述复用四档中的 L2（步骤）与 L4（代码） */
+  tiers: Record<'L1' | 'L2', { name: string; desc: string }>;
   moduleLabel: string;
+  /** 模块级入口节点的含义说明（悬停提示） */
+  moduleHint: string;
   llmMissing: string;
   tierLocked: string;
   llmGate: string;
@@ -444,8 +447,10 @@ const FLOW_ZH: FlowText = {
   entryEmpty: '没有识别到入口调用（既没有模块级调用，也没有 main 函数）。',
   orphanTitle: '游离函数 / 游离流程',
   orphanEmpty: '没有游离函数：文件里的函数都能从入口走到。',
+  orphanTab: '游离',
+  tabsLabel: '切换入口',
   kindEntry: '入口',
-  kindModule: '模块级代码',
+  kindModule: '模块顶层代码',
   kindFunction: '函数',
   kindExternal: '外部文件',
   kindUnresolved: '未解析',
@@ -462,21 +467,16 @@ const FLOW_ZH: FlowText = {
   empty: '这个文件里没有可绘制的函数调用。',
   truncatedNote: '调用关系过多，流程图只展开了前 {n} 个节点。',
   tokenUnit: 'tokens',
-  tokenTip: '流程图生成消耗',
+  tokenTip: '本次分析消耗',
   tokenInput: '输入',
   tokenOutput: '输出',
   tokenEstimated: '按字符估算',
-  tokenZero: '未调用模型（AST 确定性生成）',
   tiers: {
-    L1: { name: '意图', desc: '纯白话 · 零术语' },
-    L2: { name: '步骤', desc: '业务词汇 · 分步' },
-    L3: { name: '逻辑', desc: '结构化 · 控制流' },
-    L4: { name: '代码', desc: '真实实现' },
+    L1: { name: '步骤', desc: '业务词汇 · 分步' },
+    L2: { name: '代码', desc: '真实实现' },
   },
-  usageDraw: '绘制',
-  usageSemantic: 'L1/L2 语义',
-  usageSemanticTip: 'L1/L2 语义生成消耗（复用阶梯分析）',
   moduleLabel: '模块级代码',
+  moduleHint: '模块顶层代码：文件被加载时直接执行、且不在任何函数内的语句；这里展开这些顶层调用，点击跳到第一个顶层调用行。',
   llmMissing: 'LLM 语义未生成',
   tierLocked: '需要 LLM 语义',
   llmGate: 'L1 / L2 档需要当前文件的语义数据；生成四档解释后会显示在这里。',
@@ -495,6 +495,8 @@ const FLOW_EN: FlowText = {
   entryEmpty: 'No entry call found (no module-level calls and no main function).',
   orphanTitle: 'Orphan functions / flows',
   orphanEmpty: 'No orphan functions: every function is reachable from an entry.',
+  orphanTab: 'Orphan',
+  tabsLabel: 'Switch flow',
   kindEntry: 'Entry',
   kindModule: 'Module-level code',
   kindFunction: 'Function',
@@ -513,21 +515,16 @@ const FLOW_EN: FlowText = {
   empty: 'No function calls to draw in this file.',
   truncatedNote: 'Too many calls; the flow stops after {n} nodes.',
   tokenUnit: 'tokens',
-  tokenTip: 'Flow generation usage',
+  tokenTip: 'Tokens used this run',
   tokenInput: 'Input',
   tokenOutput: 'Output',
   tokenEstimated: 'estimated from characters',
-  tokenZero: 'No model call (deterministic AST)',
   tiers: {
-    L1: { name: 'Intent', desc: 'Plain words · no jargon' },
-    L2: { name: 'Steps', desc: 'Business terms · step by step' },
-    L3: { name: 'Logic', desc: 'Structure · control flow' },
-    L4: { name: 'Code', desc: 'Actual implementation' },
+    L1: { name: 'Steps', desc: 'Business terms · step by step' },
+    L2: { name: 'Code', desc: 'Actual implementation' },
   },
-  usageDraw: 'Draw',
-  usageSemantic: 'L1/L2 semantics',
-  usageSemanticTip: 'L1 / L2 semantic generation usage (reuses the ladder analysis)',
   moduleLabel: 'Module code',
+  moduleHint: 'Module-level code: statements that run when the file is loaded, outside any function. This node expands those top-level calls; clicking jumps to the first one.',
   llmMissing: 'LLM semantics not generated',
   tierLocked: 'Needs LLM semantics',
   llmGate: 'The L1 / L2 view needs semantic data for this file. It appears here after the four tiers are generated.',
